@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#222222" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>CardFlash</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icon.jpg" />
+  <link rel="apple-touch-icon" href="./icon.jpg" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- BARRA SUPERIOR -->
+    <header class="top-bar">
+      <div class="top-left">
+        <button id="btn-back-decks" class="icon-btn hidden" aria-label="Volver a mazos">← Mazos</button>
+        <h1 id="header-title">CardFlash</h1>
+      </div>
+      <div class="top-right">
+        <button id="btn-backup" class="icon-btn" title="Copia de seguridad">⚙️</button>
+      </div>
+    </header>
+
+    <!-- VISTA 1: LISTA DE MAZOS -->
+    <main id="view-decks" class="view active">
+      <div class="decks-legend">
+        <span>Mazo</span>
+        <div class="legend-counts">
+          <span class="c-new" title="Nuevas">Nuev.</span>
+          <span class="c-learn" title="En aprendizaje">Apr.</span>
+          <span class="c-due" title="Para repasar">Rep.</span>
+        </div>
+      </div>
+
+      <div id="decks-list" class="decks-list"></div>
+
+      <div class="bottom-dock">
+        <button id="btn-new-deck" class="btn secondary">+ Nuevo Mazo</button>
+        <button id="btn-open-import" class="btn primary">Importar .CSV</button>
+      </div>
+    </main>
+
+    <!-- VISTA 2: ESTUDIO DE TARJETAS -->
+    <main id="view-study" class="view hidden">
+      <div class="study-meta">
+        <span id="study-deck-name">Mazo</span>
+        <span id="study-remaining">0 pendientes</span>
+      </div>
+
+      <div id="study-done-box" class="done-box hidden">
+        <div class="done-icon">✓</div>
+        <h2>¡Estás al día en este mazo!</h2>
+        <p>No tienes más tarjetas pendientes por ahora.</p>
+        <button id="btn-done-back" class="btn primary">Volver a Mazos</button>
+      </div>
+
+      <div id="flashcard" class="flashcard" role="button" tabindex="0">
+        <div id="card-side-badge" class="card-badge badge-de">ALEMÁN</div>
+
+        <div class="card-body">
+          <div id="card-main-text" class="card-word">Wort</div>
+
+          <div id="card-back-extra" class="card-extra hidden">
+            <div class="card-divider"></div>
+            <div id="card-example-de" class="example-de"></div>
+            <div id="card-example-en" class="example-en"></div>
+          </div>
+        </div>
+
+        <div class="card-hint">Toca la tarjeta para voltear</div>
+      </div>
+
+      <!-- BOTONES INFERIORES PARA EL PULGAR -->
+      <div id="study-controls" class="study-controls">
+        <button id="btn-show-answer" class="btn primary full-width">Mostrar respuesta</button>
+
+        <div id="rating-buttons" class="rating-grid hidden">
+          <button class="rate-btn rate-again" data-rating="again">
+            <span class="rate-time" id="time-again">1 min</span>
+            <span class="rate-label">Otra vez</span>
+          </button>
+          <button class="rate-btn rate-hard" data-rating="hard">
+            <span class="rate-time" id="time-hard">10 min</span>
+            <span class="rate-label">Difícil</span>
+          </button>
+          <button class="rate-btn rate-good" data-rating="good">
+            <span class="rate-time" id="time-good">1 d</span>
+            <span class="rate-label">Bien</span>
+          </button>
+          <button class="rate-btn rate-easy" data-rating="easy">
+            <span class="rate-time" id="time-easy">4 d</span>
+            <span class="rate-label">Fácil</span>
+          </button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- MODAL: IMPORTAR CSV -->
+  <div id="modal-import" class="modal hidden">
+    <div class="modal-card">
+      <h3>Importar archivo .CSV</h3>
+      <label class="field-label" for="import-deck-select">Mazo de destino:</label>
+      <select id="import-deck-select" class="input-select"></select>
+
+      <label class="field-label" for="csv-file-input">Selecciona tu archivo:</label>
+      <input type="file" id="csv-file-input" accept=".csv,text/csv" class="input-file" />
+
+      <div class="modal-actions">
+        <button id="btn-cancel-import" class="btn secondary">Cancelar</button>
+        <button id="btn-confirm-import" class="btn primary">Importar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: BACKUP / GESTIÓN -->
+  <div id="modal-backup" class="modal hidden">
+    <div class="modal-card">
+      <h3>Copia de seguridad</h3>
+      <p class="modal-desc">Tus datos se guardan en este teléfono. Exporta un archivo .JSON si quieres respaldar tu progreso o pasarlo a otro dispositivo.</p>
+      <div class="backup-actions">
+        <button id="btn-export-json" class="btn secondary full-width">Exportar progreso (.JSON)</button>
+        <label class="btn secondary full-width file-btn-label">
+          Restaurar progreso (.JSON)
+          <input type="file" id="json-restore-input" accept=".json,application/json" hidden />
+        </label>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-close-backup" class="btn primary">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST / NOTIFICACIÓN -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
