@@ -6,6 +6,7 @@ let currentDeckName = null;
 let studyQueue = [];
 let currentCard = null;
 let showingFront = true;
+let deckToDelete = null;
 
 // ---------------- BASE DE DATOS LOCAL ----------------
 function loadDatabase() {
@@ -14,9 +15,6 @@ function loadDatabase() {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed.decks === "object") {
-        if (Object.keys(parsed.decks).length === 0) {
-          parsed.decks["Alemán B1"] = [];
-        }
         return parsed;
       }
     }
@@ -32,510 +30,592 @@ function saveDatabase(data = db) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
 }
 
-// ---------------- PARSER DE CSV Y EJEMPLOS ----------------
-function parseCSV(text) {
-  if (text.charCodeAt(0) === 0xfeff) {
-    text = text.slice(1);
+function stripHTML(html) {
+  const tmp = document.createElement("div");
+  tmp.innerHTML = html || "";
+  return (tmp.textContent || tmp.innerText || "").trim();
+}
+
+function normalizeWord(text) {
+  return (text || "").trim().toLowerCase();
+}
+
+// ---------------- RENDERIZADO DE MAZOS ----------------
+function getDeckCounts(cards) {
+  const now = Date.now();
+  let newCount = 0;
+  let learnCount = 0;
+  let reviewCount = 0;
+
+  for (const c of cards) {
+    if (!c.reps || c.reps === 0) {
+      newCount++;
+    } else if ((c.due || 0) <= now) {
+      if ((c.interval || 0) < 1) {
+        learnCount++;
+      } else {
+        reviewCount++;
+      }
+    }
+  }
+  return { newCount, learnCount, reviewCount };
+}
+
+function renderDecks() {
+  const deckListEl = document.getElementById("deck-list");
+  deckListEl.innerHTML = "";
+  const deckNames = Object.keys(db.decks);
+
+  if (deckNames.length === 0) {
+    deckListEl.innerHTML = `
+      <div class="empty-state">
+        No tienes mazos creados todavía.<br>
+        Pulsa <strong>+ Nuevo Mazo</strong> abajo para empezar.
+      </div>
+    `;
+    return;
   }
 
-  // Detectar separador (, o ;) en la primera línea fuera de comillas
+  deckNames.forEach((name) => {
+    const cards = db.decks[name] || [];
+    const { newCount, learnCount, reviewCount } = getDeckCounts(cards);
+
+    const cardEl = document.createElement("div");
+    cardEl.className = "deck-card";
+    cardEl.innerHTML = `
+      <div class="deck-info">
+        <div class="deck-title">${escapeHTML(name)}</div>
+        <div class="deck-subtitle">${cards.length} ${cards.length === 1 ? "tarjeta" : "tarjetas"} en total</div>
+      </div>
+      <div class="deck-right">
+        <span class="deck-count ${newCount > 0 ? "has-new" : ""}">${newCount}</span>
+        <span class="deck-count ${learnCount > 0 ? "has-learn" : ""}">${learnCount}</span>
+        <span class="deck-count ${reviewCount > 0 ? "has-review" : ""}">${reviewCount}</span>
+        <button class="delete-deck-btn" title="Eliminar mazo" aria-label="Eliminar ${escapeHTML(name)}">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+            <path d="M10 11v6"></path>
+            <path d="M14 11v6"></path>
+            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+          </svg>
+        </button>
+      </div>
+    `;
+
+    cardEl.addEventListener("click", () => startStudy(name));
+
+    const delBtn = cardEl.querySelector(".delete-deck-btn");
+    delBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openDeleteDeckModal(name);
+    });
+
+    deckListEl.appendChild(cardEl);
+  });
+}
+
+function escapeHTML(str) {
+  return String(str)
+    .replace(/&/g, "&")
+    .replace(/</g, "<")
+    .replace(/>/g, ">")
+    .replace(/"/g, """);
+}
+
+// ---------------- MENÚ DESPLEGABLE (3 BARRAS) ----------------
+const menuBtn = document.getElementById("menu-btn");
+const dropdownMenu = document.getElementById("dropdown-menu");
+
+function toggleDropdown(forceState) {
+  const isOpen = typeof forceState === "boolean"
+    ? forceState
+    : !dropdownMenu.classList.contains("open");
+  dropdownMenu.classList.toggle("open", isOpen);
+  menuBtn.setAttribute("aria-expanded", String(isOpen));
+}
+
+menuBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  toggleDropdown();
+});
+
+document.addEventListener("click", (e) => {
+  if (!document.getElementById("menu-wrapper").contains(e.target)) {
+    toggleDropdown(false);
+  }
+});
+
+// ---------------- MODALES GENERALES ----------------
+function openModal(id) {
+  document.getElementById(id).classList.remove("hidden");
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.add("hidden");
+}
+
+document.querySelectorAll("[data-close]").forEach((btn) => {
+  btn.addEventListener("click", () => closeModal(btn.getAttribute("data-close")));
+});
+
+function populateDeckSelect(selectId, preferredDeck = null) {
+  const select = document.getElementById(selectId);
+  select.innerHTML = "";
+  const names = Object.keys(db.decks);
+  names.forEach((name) => {
+    const opt = document.createElement("option");
+    opt.value = name;
+    opt.textContent = name;
+    select.appendChild(opt);
+  });
+  if (preferredDeck && db.decks[preferredDeck]) {
+    select.value = preferredDeck;
+  }
+}
+
+// ---------------- CREAR Y ELIMINAR MAZOS ----------------
+document.getElementById("new-deck-btn").addEventListener("click", () => {
+  const input = document.getElementById("new-deck-name");
+  input.value = "";
+  openModal("new-deck-modal");
+  setTimeout(() => input.focus(), 50);
+});
+
+document.getElementById("create-deck-confirm-btn").addEventListener("click", () => {
+  const name = document.getElementById("new-deck-name").value.trim();
+  if (!name) return;
+
+  const existing = Object.keys(db.decks).find(
+    (d) => d.toLowerCase() === name.toLowerCase()
+  );
+  if (existing) {
+    alert(`Ya existe un mazo llamado "${existing}".`);
+    return;
+  }
+
+  db.decks[name] = [];
+  saveDatabase();
+  renderDecks();
+  closeModal("new-deck-modal");
+});
+
+function openDeleteDeckModal(name) {
+  deckToDelete = name;
+  const count = (db.decks[name] || []).length;
+  document.getElementById("delete-deck-message").textContent =
+    `¿Seguro que quieres eliminar el mazo "${name}" y sus ${count} ${count === 1 ? "tarjeta" : "tarjetas"}? Esta acción no se puede deshacer.`;
+  openModal("delete-deck-modal");
+}
+
+document.getElementById("confirm-delete-deck-btn").addEventListener("click", () => {
+  if (!deckToDelete) return;
+  delete db.decks[deckToDelete];
+  saveDatabase();
+  deckToDelete = null;
+  renderDecks();
+  closeModal("delete-deck-modal");
+});
+
+// ---------------- AÑADIR PALABRA MANUALMENTE ----------------
+const wordDeckSelect = document.getElementById("word-deck-select");
+const wordFrontInput = document.getElementById("word-front-input");
+const wordMeaningInput = document.getElementById("word-meaning-input");
+const wordExampleInput = document.getElementById("word-example-input");
+const duplicateWarning = document.getElementById("duplicate-warning");
+const wordSavedToast = document.getElementById("word-saved-toast");
+
+function checkDuplicateWord() {
+  const deckName = wordDeckSelect.value;
+  const normFront = normalizeWord(wordFrontInput.value);
+  if (!deckName || !normFront || !db.decks[deckName]) {
+    duplicateWarning.classList.add("hidden");
+    return null;
+  }
+
+  const found = db.decks[deckName].find(
+    (card) => normalizeWord(card.front) === normFront
+  );
+
+  if (found) {
+    const existingMeaning = stripHTML(found.back);
+    duplicateWarning.innerHTML = `⚠️ Esta palabra ya existe en <strong>${escapeHTML(deckName)}</strong>:<br>«${escapeHTML(existingMeaning)}»`;
+    duplicateWarning.classList.remove("hidden");
+    return found;
+  } else {
+    duplicateWarning.classList.add("hidden");
+    return null;
+  }
+}
+
+wordFrontInput.addEventListener("input", () => {
+  wordSavedToast.classList.add("hidden");
+  checkDuplicateWord();
+});
+
+wordDeckSelect.addEventListener("change", () => {
+  wordSavedToast.classList.add("hidden");
+  checkDuplicateWord();
+});
+
+document.getElementById("add-word-btn").addEventListener("click", () => {
+  if (Object.keys(db.decks).length === 0) {
+    alert("Primero crea un mazo pulsando '+ Nuevo Mazo'.");
+    return;
+  }
+  populateDeckSelect("word-deck-select", currentDeckName);
+  wordFrontInput.value = "";
+  wordMeaningInput.value = "";
+  wordExampleInput.value = "";
+  duplicateWarning.classList.add("hidden");
+  wordSavedToast.classList.add("hidden");
+  openModal("add-word-modal");
+  setTimeout(() => wordFrontInput.focus(), 50);
+});
+
+function handleSaveWord(keepOpen) {
+  const deckName = wordDeckSelect.value;
+  const front = wordFrontInput.value.trim();
+  const meaning = wordMeaningInput.value.trim();
+  const example = wordExampleInput.value.trim();
+
+  if (!deckName || !front || !meaning) {
+    alert("Escribe al menos la palabra y su significado.");
+    return;
+  }
+
+  const duplicate = checkDuplicateWord();
+  if (duplicate) {
+    const proceed = confirm(
+      `La palabra "${front}" ya está en "${deckName}". ¿Quieres añadirla de todas formas?`
+    );
+    if (!proceed) return;
+  }
+
+  let backHTML = `<b>${escapeHTML(meaning)}</b>`;
+  if (example) {
+    backHTML += `<br><br><i>${escapeHTML(example)}</i>`;
+  }
+
+  db.decks[deckName].push({
+    id: `card_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    front,
+    back: backHTML,
+    reps: 0,
+    interval: 0,
+    ease: 2.5,
+    due: Date.now()
+  });
+
+  saveDatabase();
+  renderDecks();
+
+  if (keepOpen) {
+    wordFrontInput.value = "";
+    wordMeaningInput.value = "";
+    wordExampleInput.value = "";
+    duplicateWarning.classList.add("hidden");
+    wordSavedToast.textContent = `✓ "${front}" guardada en ${deckName}`;
+    wordSavedToast.classList.remove("hidden");
+    wordFrontInput.focus();
+  } else {
+    closeModal("add-word-modal");
+  }
+}
+
+document.getElementById("save-word-next-btn").addEventListener("click", () => handleSaveWord(true));
+document.getElementById("save-word-close-btn").addEventListener("click", () => handleSaveWord(false));
+
+// ---------------- IMPORTAR CSV Y RESPALDOS JSON ----------------
+document.getElementById("menu-import-csv").addEventListener("click", () => {
+  toggleDropdown(false);
+  if (Object.keys(db.decks).length === 0) {
+    db.decks["Alemán B1"] = [];
+    saveDatabase();
+    renderDecks();
+  }
+  populateDeckSelect("csv-deck-select");
+  document.getElementById("csv-file-input").value = "";
+  openModal("import-csv-modal");
+});
+
+function parseCSV(text) {
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
   let delimiter = ",";
-  let inQ = false;
   for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === '"') inQ = !inQ;
-    if (!inQ && (ch === "\n" || ch === "\r")) break;
-    if (!inQ && ch === ";") {
-      delimiter = ";";
-      break;
-    }
+    if (text[i] === "\n" || text[i] === "\r") break;
+    if (text[i] === ";") { delimiter = ";"; break; }
+    if (text[i] === "\t") { delimiter = "\t"; break; }
   }
 
   const rows = [];
   let row = [];
-  let val = "";
+  let field = "";
   let inQuotes = false;
 
   for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-    const nextChar = text[i + 1];
+    const ch = text[i];
+    const next = text[i + 1];
 
     if (inQuotes) {
-      if (char === '"' && nextChar === '"') {
-        val += '"';
+      if (ch === '"' && next === '"') {
+        field += '"';
         i++;
-      } else if (char === '"') {
+      } else if (ch === '"') {
         inQuotes = false;
       } else {
-        val += char;
+        field += ch;
       }
     } else {
-      if (char === '"') {
+      if (ch === '"') {
         inQuotes = true;
-      } else if (char === delimiter) {
-        row.push(val);
-        val = "";
-      } else if (char === "\r" && nextChar === "\n") {
-        row.push(val);
+      } else if (ch === delimiter) {
+        row.push(field);
+        field = "";
+      } else if (ch === "\n" || (ch === "\r" && next === "\n")) {
+        if (ch === "\r") i++;
+        row.push(field);
         rows.push(row);
         row = [];
-        val = "";
-        i++;
-      } else if (char === "\n" || char === "\r") {
-        row.push(val);
-        rows.push(row);
-        row = [];
-        val = "";
+        field = "";
       } else {
-        val += char;
+        field += ch;
       }
     }
   }
-
-  if (val.length > 0 || row.length > 0) {
-    row.push(val);
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
     rows.push(row);
   }
-
   return rows;
 }
 
-function stripHtml(str) {
-  return str.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "").trim();
-}
+document.getElementById("confirm-import-csv-btn").addEventListener("click", () => {
+  const deckName = document.getElementById("csv-deck-select").value;
+  const fileInput = document.getElementById("csv-file-input");
+  const file = fileInput.files[0];
 
-function parseBackField(rawBack) {
-  const text = rawBack.trim();
-  const regex = /(?:<br\s*\/?>\s*)*<i>\s*Beispiel:\s*([\s\S]*?)\s*<\/i>(?:\s*<br\s*\/?>\s*\(([\s\S]*?)\))?/i;
-  const match = text.match(regex);
-
-  if (match) {
-    const translation = stripHtml(text.slice(0, match.index));
-    const exampleDe = stripHtml(match[1] || "");
-    const exampleEn = match[2] ? `(${stripHtml(match[2])})` : "";
-    return { translation, exampleDe, exampleEn };
-  }
-
-  return {
-    translation: stripHtml(text),
-    exampleDe: "",
-    exampleEn: ""
-  };
-}
-
-// ---------------- ALGORITMO REPETICIÓN ESPACIADA ----------------
-function getDeckStats(deckName) {
-  const cards = db.decks[deckName] || [];
-  const now = Date.now();
-  let newCount = 0;
-  let learnCount = 0;
-  let dueCount = 0;
-
-  for (const c of cards) {
-    if (c.state === "new") {
-      newCount++;
-    } else if (c.state === "learning") {
-      if (c.due <= now) learnCount++;
-    } else {
-      if (c.due <= now) dueCount++;
-    }
-  }
-  return { newCount, learnCount, dueCount, total: cards.length };
-}
-
-function getDueCards(deckName) {
-  const now = Date.now();
-  const cards = db.decks[deckName] || [];
-  return cards
-    .filter((c) => c.due <= now)
-    .sort((a, b) => {
-      const aIsNew = a.state === "new" ? 1 : 0;
-      const bIsNew = b.state === "new" ? 1 : 0;
-      if (aIsNew !== bIsNew) return aIsNew - bIsNew;
-      return a.due - b.due;
-    });
-}
-
-function computeNextSchedule(card, rating) {
-  const MIN = 60 * 1000;
-  const DAY = 24 * 60 * 60 * 1000;
-  const state = card.state || "new";
-  const interval = card.interval || 0;
-  const ease = card.ease || 2.5;
-
-  if (rating === "again") {
-    return { deltaMs: 1 * MIN, state: "learning", interval: 0, ease: Math.max(1.3, ease - 0.2) };
-  }
-
-  if (state === "new") {
-    if (rating === "hard") return { deltaMs: 10 * MIN, state: "learning", interval: 0, ease };
-    if (rating === "good") return { deltaMs: 1 * DAY, state: "review", interval: 1, ease };
-    if (rating === "easy") return { deltaMs: 4 * DAY, state: "review", interval: 4, ease: ease + 0.15 };
-  } else if (state === "learning") {
-    if (rating === "hard") return { deltaMs: 15 * MIN, state: "learning", interval: 0, ease };
-    if (rating === "good") return { deltaMs: 1 * DAY, state: "review", interval: 1, ease };
-    if (rating === "easy") return { deltaMs: 3 * DAY, state: "review", interval: 3, ease: ease + 0.15 };
-  } else {
-    const base = Math.max(1, interval);
-    if (rating === "hard") {
-      const days = Math.max(1, Math.round(base * 1.2 * 10) / 10);
-      return { deltaMs: days * DAY, state: "review", interval: days, ease: Math.max(1.3, ease - 0.15) };
-    }
-    if (rating === "good") {
-      const days = Math.max(1, Math.round(base * ease * 10) / 10);
-      return { deltaMs: days * DAY, state: "review", interval: days, ease };
-    }
-    if (rating === "easy") {
-      const days = Math.max(2, Math.round(base * ease * 1.3 * 10) / 10);
-      return { deltaMs: days * DAY, state: "review", interval: days, ease: ease + 0.15 };
-    }
-  }
-  return { deltaMs: 1 * DAY, state: "review", interval: 1, ease };
-}
-
-function formatHumanDelta(ms) {
-  const mins = Math.round(ms / 60000);
-  if (mins < 60) return `${Math.max(1, mins)} min`;
-  const hours = Math.round((ms / 3600000) * 10) / 10;
-  if (hours < 24) return `${hours} h`;
-  const days = Math.round((ms / 86400000) * 10) / 10;
-  return `${days} d`;
-}
-
-// ---------------- RENDERIZADO DE VISTAS ----------------
-const viewDecks = document.getElementById("view-decks");
-const viewStudy = document.getElementById("view-study");
-const btnBackDecks = document.getElementById("btn-back-decks");
-const headerTitle = document.getElementById("header-title");
-
-function showDecksView() {
-  currentDeckName = null;
-  viewStudy.classList.add("hidden");
-  viewDecks.classList.remove("hidden");
-  btnBackDecks.classList.add("hidden");
-  headerTitle.textContent = "MiniAnki";
-  renderDecksList();
-}
-
-function renderDecksList() {
-  const listEl = document.getElementById("decks-list");
-  listEl.innerHTML = "";
-
-  for (const deckName of Object.keys(db.decks)) {
-    const stats = getDeckStats(deckName);
-
-    const item = document.createElement("div");
-    item.className = "deck-item";
-
-    const info = document.createElement("div");
-    info.className = "deck-info";
-
-    const title = document.createElement("div");
-    title.className = "deck-title";
-    title.textContent = deckName;
-
-    const sub = document.createElement("div");
-    sub.className = "deck-sub";
-    sub.textContent = `${stats.total} tarjetas en total`;
-
-    info.appendChild(title);
-    info.appendChild(sub);
-
-    const counts = document.createElement("div");
-    counts.className = "deck-counts";
-
-    const spanNew = document.createElement("span");
-    spanNew.className = stats.newCount > 0 ? "c-new" : "c-zero";
-    spanNew.textContent = stats.newCount;
-
-    const spanLearn = document.createElement("span");
-    spanLearn.className = stats.learnCount > 0 ? "c-learn" : "c-zero";
-    spanLearn.textContent = stats.learnCount;
-
-    const spanDue = document.createElement("span");
-    spanDue.className = stats.dueCount > 0 ? "c-due" : "c-zero";
-    spanDue.textContent = stats.dueCount;
-
-    counts.appendChild(spanNew);
-    counts.appendChild(spanLearn);
-    counts.appendChild(spanDue);
-
-    item.appendChild(info);
-    item.appendChild(counts);
-
-    item.addEventListener("click", () => startDeckStudy(deckName));
-    listEl.appendChild(item);
-  }
-}
-
-// ---------------- ESTUDIO DE TARJETAS ----------------
-const flashcardEl = document.getElementById("flashcard");
-const doneBoxEl = document.getElementById("study-done-box");
-const studyControlsEl = document.getElementById("study-controls");
-const btnShowAnswer = document.getElementById("btn-show-answer");
-const ratingButtonsEl = document.getElementById("rating-buttons");
-
-function startDeckStudy(deckName) {
-  currentDeckName = deckName;
-  studyQueue = getDueCards(deckName);
-
-  viewDecks.classList.add("hidden");
-  viewStudy.classList.remove("hidden");
-  btnBackDecks.classList.remove("hidden");
-  headerTitle.textContent = "Estudiando";
-  document.getElementById("study-deck-name").textContent = deckName;
-
-  loadNextCard();
-}
-
-function loadNextCard() {
-  document.getElementById("study-remaining").textContent = `${studyQueue.length} pendientes`;
-
-  if (studyQueue.length === 0) {
-    currentCard = null;
-    flashcardEl.classList.add("hidden");
-    studyControlsEl.classList.add("hidden");
-    doneBoxEl.classList.remove("hidden");
-    return;
-  }
-
-  doneBoxEl.classList.add("hidden");
-  flashcardEl.classList.remove("hidden");
-  studyControlsEl.classList.remove("hidden");
-
-  currentCard = studyQueue[0];
-  showingFront = true;
-  renderCardState();
-}
-
-function renderCardState() {
-  if (!currentCard) return;
-
-  const badge = document.getElementById("card-side-badge");
-  const mainText = document.getElementById("card-main-text");
-  const extraBox = document.getElementById("card-back-extra");
-  const exDe = document.getElementById("card-example-de");
-  const exEn = document.getElementById("card-example-en");
-
-  if (showingFront) {
-    badge.textContent = "ALEMÁN";
-    badge.className = "card-badge badge-de";
-    mainText.textContent = currentCard.front;
-    extraBox.classList.add("hidden");
-
-    btnShowAnswer.classList.remove("hidden");
-    ratingButtonsEl.classList.add("hidden");
-  } else {
-    badge.textContent = "INGLÉS + EJEMPLO";
-    badge.className = "card-badge badge-en";
-    mainText.textContent = currentCard.back;
-
-    if (currentCard.exampleDe || currentCard.exampleEn) {
-      exDe.textContent = currentCard.exampleDe;
-      exEn.textContent = currentCard.exampleEn;
-      extraBox.classList.remove("hidden");
-    } else {
-      extraBox.classList.add("hidden");
-    }
-
-    // Actualizar tiempos encima de los 4 botones
-    for (const r of ["again", "hard", "good", "easy"]) {
-      const pred = computeNextSchedule(currentCard, r);
-      document.getElementById(`time-${r}`).textContent = formatHumanDelta(pred.deltaMs);
-    }
-
-    btnShowAnswer.classList.add("hidden");
-    ratingButtonsEl.classList.remove("hidden");
-  }
-}
-
-function flipCard() {
-  if (!currentCard) return;
-  showingFront = !showingFront;
-  renderCardState();
-}
-
-function rateCurrentCard(rating) {
-  if (!currentCard) return;
-  const next = computeNextSchedule(currentCard, rating);
-  currentCard.state = next.state;
-  currentCard.interval = next.interval;
-  currentCard.ease = next.ease;
-  currentCard.due = Date.now() + next.deltaMs;
-  currentCard.reps = (currentCard.reps || 0) + 1;
-
-  saveDatabase();
-
-  studyQueue.shift();
-  if (rating === "again") {
-    studyQueue.push(currentCard);
-  }
-
-  loadNextCard();
-}
-
-// ---------------- EVENTOS ----------------
-btnBackDecks.addEventListener("click", showDecksView);
-document.getElementById("btn-done-back").addEventListener("click", showDecksView);
-flashcardEl.addEventListener("click", flipCard);
-btnShowAnswer.addEventListener("click", flipCard);
-
-document.querySelectorAll(".rate-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    rateCurrentCard(btn.dataset.rating);
-  });
-});
-
-// Crear mazo
-document.getElementById("btn-new-deck").addEventListener("click", () => {
-  const name = prompt("Nombre del nuevo mazo temático:");
-  if (!name) return;
-  const clean = name.trim();
-  if (!clean) return;
-  if (db.decks[clean]) {
-    showToast(`El mazo "${clean}" ya existe.`);
-    return;
-  }
-  db.decks[clean] = [];
-  saveDatabase();
-  renderDecksList();
-  showToast(`Mazo "${clean}" creado.`);
-});
-
-// Modal importar CSV
-const modalImport = document.getElementById("modal-import");
-const importSelect = document.getElementById("import-deck-select");
-const csvInput = document.getElementById("csv-file-input");
-
-document.getElementById("btn-open-import").addEventListener("click", () => {
-  importSelect.innerHTML = "";
-  for (const name of Object.keys(db.decks)) {
-    const opt = document.createElement("option");
-    opt.value = name;
-    opt.textContent = name;
-    importSelect.appendChild(opt);
-  }
-  csvInput.value = "";
-  modalImport.classList.remove("hidden");
-});
-
-document.getElementById("btn-cancel-import").addEventListener("click", () => {
-  modalImport.classList.add("hidden");
-});
-
-document.getElementById("btn-confirm-import").addEventListener("click", () => {
-  const file = csvInput.files[0];
   if (!file) {
-    showToast("Selecciona primero un archivo .csv");
+    alert("Selecciona un archivo .CSV primero.");
     return;
   }
-  const targetDeck = importSelect.value;
-  const reader = new FileReader();
 
+  const reader = new FileReader();
   reader.onload = (e) => {
     const rows = parseCSV(e.target.result);
-    const deckCards = db.decks[targetDeck];
-    const existingSet = new Set(deckCards.map((c) => c.front.trim().toLowerCase()));
+    const existingSet = new Set(
+      db.decks[deckName].map((c) => normalizeWord(c.front))
+    );
 
     let added = 0;
-    let duplicates = 0;
-    const now = Date.now();
+    let skipped = 0;
 
-    for (const row of rows) {
-      if (row.length < 2) continue;
-      const front = row[0].trim();
-      const rawBack = row[1].trim();
-      if (!front || !rawBack) continue;
+    rows.forEach((cols, idx) => {
+      if (cols.length < 2) return;
+      const front = cols[0].trim();
+      const back = cols[1].trim();
+      if (!front || !back) return;
+      if (idx === 0 && normalizeWord(front) === "frente") return;
 
-      const key = front.toLowerCase();
-      if (existingSet.has(key)) {
-        duplicates++;
-        continue;
+      const norm = normalizeWord(front);
+      if (existingSet.has(norm)) {
+        skipped++;
+        return;
       }
 
-      const parsed = parseBackField(rawBack);
-      deckCards.push({
+      existingSet.add(norm);
+      db.decks[deckName].push({
+        id: `csv_${Date.now()}_${idx}`,
         front,
-        back: parsed.translation,
-        exampleDe: parsed.exampleDe,
-        exampleEn: parsed.exampleEn,
-        state: "new",
+        back,
+        reps: 0,
         interval: 0,
         ease: 2.5,
-        reps: 0,
-        due: now
+        due: Date.now()
       });
-      existingSet.add(key);
       added++;
-    }
+    });
 
     saveDatabase();
-    modalImport.classList.add("hidden");
-    renderDecksList();
-    showToast(`Importado en "${targetDeck}":\n✅ ${added} nuevas | ⚠️ ${duplicates} repetidas omitidas`);
+    renderDecks();
+    closeModal("import-csv-modal");
+    alert(`Importación completada en "${deckName}":\n• ${added} palabras nuevas añadidas\n• ${skipped} duplicadas omitidas`);
   };
-
   reader.readAsText(file, "UTF-8");
 });
 
-// Modal Backup
-const modalBackup = document.getElementById("modal-backup");
-document.getElementById("btn-backup").addEventListener("click", () => {
-  modalBackup.classList.remove("hidden");
-});
-document.getElementById("btn-close-backup").addEventListener("click", () => {
-  modalBackup.classList.add("hidden");
-});
-
-document.getElementById("btn-export-json").addEventListener("click", () => {
+// Exportar respaldo JSON
+document.getElementById("menu-export-json").addEventListener("click", () => {
+  toggleDropdown(false);
   const blob = new Blob([JSON.stringify(db, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
+  const today = new Date().toISOString().slice(0, 10);
   a.href = url;
-  a.download = `minianki_backup_${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `cardflash_respaldo_${today}.json`;
   a.click();
   URL.revokeObjectURL(url);
 });
 
-document.getElementById("json-restore-input").addEventListener("change", (e) => {
-  const file = e.target.files[0];
+// Restaurar respaldo JSON
+const jsonFileInput = document.getElementById("json-file-input");
+document.getElementById("menu-import-json").addEventListener("click", () => {
+  toggleDropdown(false);
+  jsonFileInput.value = "";
+  jsonFileInput.click();
+});
+
+jsonFileInput.addEventListener("change", () => {
+  const file = jsonFileInput.files[0];
   if (!file) return;
+
   const reader = new FileReader();
-  reader.onload = (ev) => {
+  reader.onload = (e) => {
     try {
-      const imported = JSON.parse(ev.target.result);
-      if (imported && typeof imported.decks === "object") {
-        db = imported;
-        saveDatabase();
-        renderDecksList();
-        modalBackup.classList.add("hidden");
-        showToast("✅ Copia de seguridad restaurada.");
-      } else {
-        showToast("⚠️ Archivo de backup no válido.");
+      const parsed = JSON.parse(e.target.result);
+      if (!parsed || typeof parsed.decks !== "object") {
+        throw new Error("Formato inválido");
       }
-    } catch {
-      showToast("⚠️ Error al leer el archivo JSON.");
+      db = parsed;
+      saveDatabase();
+      renderDecks();
+      alert("Respaldo .JSON restaurado correctamente.");
+    } catch (err) {
+      alert("El archivo seleccionado no es un respaldo válido de Card Flash.");
     }
   };
   reader.readAsText(file, "UTF-8");
 });
 
-// Toast helper
-let toastTimer = null;
-function showToast(msg) {
-  const toast = document.getElementById("toast");
-  toast.textContent = msg;
-  toast.classList.remove("hidden");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toast.classList.add("hidden"), 3800);
+// ---------------- MODO ESTUDIO (REPETICIÓN ESPACIADA) ----------------
+function startStudy(deckName) {
+  currentDeckName = deckName;
+  const now = Date.now();
+  const cards = db.decks[deckName] || [];
+
+  studyQueue = cards.filter((c) => !c.reps || c.reps === 0 || (c.due || 0) <= now);
+
+  document.getElementById("header-title").textContent = deckName;
+  document.getElementById("back-btn").classList.remove("hidden");
+  document.getElementById("menu-wrapper").classList.add("hidden");
+  document.getElementById("decks-view").classList.add("hidden");
+  document.getElementById("decks-footer").classList.add("hidden");
+  document.getElementById("study-view").classList.remove("hidden");
+  document.getElementById("study-footer").classList.remove("hidden");
+
+  showNextCard();
 }
 
-// Registrar Service Worker (PWA offline)
-if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch((err) => console.log("SW:", err));
+function exitStudy() {
+  currentDeckName = null;
+  currentCard = null;
+  document.getElementById("header-title").textContent = "Card Flash";
+  document.getElementById("back-btn").classList.add("hidden");
+  document.getElementById("menu-wrapper").classList.remove("hidden");
+  document.getElementById("study-view").classList.add("hidden");
+  document.getElementById("study-footer").classList.add("hidden");
+  document.getElementById("decks-view").classList.remove("hidden");
+  document.getElementById("decks-footer").classList.remove("hidden");
+  renderDecks();
+}
+
+document.getElementById("back-btn").addEventListener("click", exitStudy);
+document.getElementById("done-back-btn").addEventListener("click", exitStudy);
+
+function updateStudyCounters() {
+  const cards = db.decks[currentDeckName] || [];
+  const { newCount, learnCount, reviewCount } = getDeckCounts(cards);
+  document.getElementById("study-new-count").textContent = newCount;
+  document.getElementById("study-learn-count").textContent = learnCount;
+  document.getElementById("study-review-count").textContent = reviewCount;
+}
+
+function showNextCard() {
+  updateStudyCounters();
+  const flashcardEl = document.getElementById("flashcard");
+  const doneEl = document.getElementById("study-done");
+  const showBtn = document.getElementById("show-answer-btn");
+  const ratingBtns = document.getElementById("rating-buttons");
+
+  if (studyQueue.length === 0) {
+    flashcardEl.classList.add("hidden");
+    doneEl.classList.remove("hidden");
+    showBtn.classList.add("hidden");
+    ratingBtns.classList.add("hidden");
+    return;
+  }
+
+  currentCard = studyQueue[0];
+  showingFront = true;
+
+  flashcardEl.classList.remove("hidden");
+  doneEl.classList.add("hidden");
+  document.getElementById("card-front").textContent = currentCard.front;
+  document.getElementById("card-divider").classList.add("hidden");
+  document.getElementById("card-back").classList.add("hidden");
+  document.getElementById("card-back").innerHTML = currentCard.back;
+
+  showBtn.classList.remove("hidden");
+  ratingBtns.classList.add("hidden");
+}
+
+function revealAnswer() {
+  if (!currentCard || !showingFront) return;
+  showingFront = false;
+  document.getElementById("card-divider").classList.remove("hidden");
+  document.getElementById("card-back").classList.remove("hidden");
+  document.getElementById("show-answer-btn").classList.add("hidden");
+  document.getElementById("rating-buttons").classList.remove("hidden");
+
+  const ivl = currentCard.interval || 0;
+  const ease = currentCard.ease || 2.5;
+  document.getElementById("time-hard").textContent = ivl < 1 ? "12h" : `${Math.max(1, Math.round(ivl * 1.2))}d`;
+  document.getElementById("time-good").textContent = ivl < 1 ? "1d" : `${Math.max(2, Math.round(ivl * ease))}d`;
+  document.getElementById("time-easy").textContent = ivl < 1 ? "4d" : `${Math.max(4, Math.round(ivl * ease * 1.3))}d`;
+}
+
+document.getElementById("show-answer-btn").addEventListener("click", revealAnswer);
+document.getElementById("flashcard").addEventListener("click", revealAnswer);
+
+document.querySelectorAll(".rate-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if (!currentCard) return;
+    const rate = btn.getAttribute("data-rate");
+    const dayMs = 24 * 60 * 60 * 1000;
+    let ivl = currentCard.interval || 0;
+    let ease = currentCard.ease || 2.5;
+
+    studyQueue.shift();
+
+    if (rate === "again") {
+      currentCard.reps = 1;
+      currentCard.interval = 0;
+      currentCard.ease = Math.max(1.3, ease - 0.2);
+      currentCard.due = Date.now() + 60 * 1000;
+      studyQueue.push(currentCard);
+    } else if (rate === "hard") {
+      currentCard.reps = (currentCard.reps || 0) + 1;
+      currentCard.interval = ivl < 1 ? 0.5 : Math.max(1, Math.round(ivl * 1.2));
+      currentCard.ease = Math.max(1.3, ease - 0.15);
+      currentCard.due = Date.now() + currentCard.interval * dayMs;
+    } else if (rate === "good") {
+      currentCard.reps = (currentCard.reps || 0) + 1;
+      currentCard.interval = ivl < 1 ? 1 : Math.max(2, Math.round(ivl * ease));
+      currentCard.due = Date.now() + currentCard.interval * dayMs;
+    } else if (rate === "easy") {
+      currentCard.reps = (currentCard.reps || 0) + 1;
+      currentCard.interval = ivl < 1 ? 4 : Math.max(4, Math.round(ivl * ease * 1.3));
+      currentCard.ease = ease + 0.15;
+      currentCard.due = Date.now() + currentCard.interval * dayMs;
+    }
+
+    saveDatabase();
+    showNextCard();
   });
-}
+});
 
-// Arranque inicial
-showDecksView();
+// Inicializar
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+}
+renderDecks();
