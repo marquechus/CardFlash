@@ -3,213 +3,141 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#181818" />
+  <meta name="theme-color" content="#222222" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>Card Flash</title>
-  <link rel="manifest" href="manifest.json?v=4" />
-  <link rel="icon" type="image/png" href="icon.png?v=2" />
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=2" />
-  <link rel="stylesheet" href="style.css?v=4" />
+  <title>CardFlash</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icon.jpg" />
+  <link rel="apple-touch-icon" href="./icon.jpg" />
+  <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
-  <div class="app-container">
-    <!-- Cabecera superior -->
-    <header class="app-header">
-      <div class="header-left">
-        <button id="back-btn" class="icon-btn hidden" aria-label="Volver">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="15 18 9 12 15 6"></polyline>
-          </svg>
-        </button>
-        <h1 id="header-title">Card Flash</h1>
+  <div id="app">
+    <!-- BARRA SUPERIOR -->
+    <header class="top-bar">
+      <div class="top-left">
+        <button id="btn-back-decks" class="icon-btn hidden" aria-label="Volver a mazos">← Mazos</button>
+        <h1 id="header-title">CardFlash</h1>
       </div>
-
-      <!-- Menú desplegable de 3 barras horizontales -->
-      <div class="menu-wrapper" id="menu-wrapper">
-        <button id="menu-btn" class="icon-btn" aria-label="Menú" aria-expanded="false">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-            <line x1="4" y1="6" x2="20" y2="6"></line>
-            <line x1="4" y1="12" x2="20" y2="12"></line>
-            <line x1="4" y1="18" x2="20" y2="18"></line>
-          </svg>
-        </button>
-
-        <div id="dropdown-menu" class="dropdown-menu" role="menu">
-          <button id="menu-import-csv" class="dropdown-item" role="menuitem">
-            <span class="dropdown-icon">📄</span>
-            <span>Importar archivo .CSV</span>
-          </button>
-          <div class="dropdown-divider"></div>
-          <button id="menu-export-json" class="dropdown-item" role="menuitem">
-            <span class="dropdown-icon">📤</span>
-            <span>Exportar respaldo (.JSON)</span>
-          </button>
-          <button id="menu-import-json" class="dropdown-item" role="menuitem">
-            <span class="dropdown-icon">📥</span>
-            <span>Restaurar respaldo (.JSON)</span>
-          </button>
-        </div>
+      <div class="top-right">
+        <button id="btn-backup" class="icon-btn" title="Copia de seguridad">⚙️</button>
       </div>
     </header>
 
-    <!-- Vista principal: Lista de mazos -->
-    <main id="decks-view" class="main-content">
-      <div class="list-header">
-        <span class="col-deck">Mazo</span>
-        <div class="col-stats">
-          <span class="stat-new">Nuev.</span>
-          <span class="stat-learn">Apr.</span>
-          <span class="stat-review">Rep.</span>
-          <span class="col-action-spacer"></span>
+    <!-- VISTA 1: LISTA DE MAZOS -->
+    <main id="view-decks" class="view active">
+      <div class="decks-legend">
+        <span>Mazo</span>
+        <div class="legend-counts">
+          <span class="c-new" title="Nuevas">Nuev.</span>
+          <span class="c-learn" title="En aprendizaje">Apr.</span>
+          <span class="c-due" title="Para repasar">Rep.</span>
         </div>
       </div>
 
-      <div id="deck-list" class="deck-list"></div>
-    </main>
+      <div id="decks-list" class="decks-list"></div>
 
-    <!-- Vista de estudio -->
-    <main id="study-view" class="main-content hidden">
-      <div class="study-status-bar">
-        <span id="study-new-count" class="stat-new">0</span>
-        <span id="study-learn-count" class="stat-learn">0</span>
-        <span id="study-review-count" class="stat-review">0</span>
-      </div>
-
-      <div id="flashcard" class="flashcard">
-        <div id="card-front" class="card-front"></div>
-        <hr id="card-divider" class="card-divider hidden" />
-        <div id="card-back" class="card-back hidden"></div>
-      </div>
-
-      <div id="study-done" class="study-done hidden">
-        <h2>¡Repaso completado!</h2>
-        <p>No quedan tarjetas pendientes en este mazo por ahora.</p>
-        <button id="done-back-btn" class="btn btn-primary">Volver a mis mazos</button>
+      <div class="bottom-dock">
+        <button id="btn-new-deck" class="btn secondary">+ Nuevo Mazo</button>
+        <button id="btn-open-import" class="btn primary">Importar .CSV</button>
       </div>
     </main>
 
-    <!-- Barra inferior en vista de mazos -->
-    <footer id="decks-footer" class="bottom-bar">
-      <button id="new-deck-btn" class="btn btn-secondary">+ Nuevo Mazo</button>
-      <button id="add-word-btn" class="btn btn-primary">+ Añadir palabra</button>
-    </footer>
-
-    <!-- Barra inferior en vista de estudio -->
-    <footer id="study-footer" class="bottom-bar hidden">
-      <button id="show-answer-btn" class="btn btn-primary full-width">Mostrar respuesta</button>
-      <div id="rating-buttons" class="rating-grid hidden">
-        <button class="rate-btn rate-again" data-rate="again">
-          <span class="rate-label">Otra vez</span>
-          <span class="rate-time" id="time-again">< 1m</span>
-        </button>
-        <button class="rate-btn rate-hard" data-rate="hard">
-          <span class="rate-label">Difícil</span>
-          <span class="rate-time" id="time-hard">12h</span>
-        </button>
-        <button class="rate-btn rate-good" data-rate="good">
-          <span class="rate-label">Bien</span>
-          <span class="rate-time" id="time-good">1d</span>
-        </button>
-        <button class="rate-btn rate-easy" data-rate="easy">
-          <span class="rate-label">Fácil</span>
-          <span class="rate-time" id="time-easy">4d</span>
-        </button>
+    <!-- VISTA 2: ESTUDIO DE TARJETAS -->
+    <main id="view-study" class="view hidden">
+      <div class="study-meta">
+        <span id="study-deck-name">Mazo</span>
+        <span id="study-remaining">0 pendientes</span>
       </div>
-    </footer>
+
+      <div id="study-done-box" class="done-box hidden">
+        <div class="done-icon">✓</div>
+        <h2>¡Estás al día en este mazo!</h2>
+        <p>No tienes más tarjetas pendientes por ahora.</p>
+        <button id="btn-done-back" class="btn primary">Volver a Mazos</button>
+      </div>
+
+      <div id="flashcard" class="flashcard" role="button" tabindex="0">
+        <div id="card-side-badge" class="card-badge badge-de">ALEMÁN</div>
+
+        <div class="card-body">
+          <div id="card-main-text" class="card-word">Wort</div>
+
+          <div id="card-back-extra" class="card-extra hidden">
+            <div class="card-divider"></div>
+            <div id="card-example-de" class="example-de"></div>
+            <div id="card-example-en" class="example-en"></div>
+          </div>
+        </div>
+
+        <div class="card-hint">Toca la tarjeta para voltear</div>
+      </div>
+
+      <!-- BOTONES INFERIORES PARA EL PULGAR -->
+      <div id="study-controls" class="study-controls">
+        <button id="btn-show-answer" class="btn primary full-width">Mostrar respuesta</button>
+
+        <div id="rating-buttons" class="rating-grid hidden">
+          <button class="rate-btn rate-again" data-rating="again">
+            <span class="rate-time" id="time-again">1 min</span>
+            <span class="rate-label">Otra vez</span>
+          </button>
+          <button class="rate-btn rate-hard" data-rating="hard">
+            <span class="rate-time" id="time-hard">10 min</span>
+            <span class="rate-label">Difícil</span>
+          </button>
+          <button class="rate-btn rate-good" data-rating="good">
+            <span class="rate-time" id="time-good">1 d</span>
+            <span class="rate-label">Bien</span>
+          </button>
+          <button class="rate-btn rate-easy" data-rating="easy">
+            <span class="rate-time" id="time-easy">4 d</span>
+            <span class="rate-label">Fácil</span>
+          </button>
+        </div>
+      </div>
+    </main>
   </div>
 
-  <!-- Modal: Añadir palabra -->
-  <div id="add-word-modal" class="modal-backdrop hidden">
+  <!-- MODAL: IMPORTAR CSV -->
+  <div id="modal-import" class="modal hidden">
     <div class="modal-card">
-      <div class="modal-header">
-        <h2>Añadir palabra</h2>
-        <button class="modal-close" data-close="add-word-modal">×</button>
-      </div>
-      <div class="modal-body">
-        <label class="field-label" for="word-deck-select">Mazo de destino</label>
-        <select id="word-deck-select" class="input-field"></select>
+      <h3>Importar archivo .CSV</h3>
+      <label class="field-label" for="import-deck-select">Mazo de destino:</label>
+      <select id="import-deck-select" class="input-select"></select>
 
-        <label class="field-label" for="word-front-input">Palabra o expresión</label>
-        <input type="text" id="word-front-input" class="input-field" placeholder="Ej. die Voraussetzung, -en" autocomplete="off" />
+      <label class="field-label" for="csv-file-input">Selecciona tu archivo:</label>
+      <input type="file" id="csv-file-input" accept=".csv,text/csv" class="input-file" />
 
-        <div id="duplicate-warning" class="warning-box hidden"></div>
-
-        <label class="field-label" for="word-meaning-input">Significado</label>
-        <input type="text" id="word-meaning-input" class="input-field" placeholder="Ej. el requisito / la condición" autocomplete="off" />
-
-        <label class="field-label" for="word-example-input">Frase de ejemplo <span class="optional-tag">(opcional)</span></label>
-        <textarea id="word-example-input" class="input-field" rows="2" placeholder="Ej. Gute Deutschkenntnisse sind eine Voraussetzung."></textarea>
-
-        <div id="word-saved-toast" class="success-box hidden"></div>
-      </div>
-      <div class="modal-actions-stack">
-        <button id="save-word-next-btn" class="btn btn-secondary full-width">Guardar y añadir otra</button>
-        <button id="save-word-close-btn" class="btn btn-primary full-width">Guardar y cerrar</button>
+      <div class="modal-actions">
+        <button id="btn-cancel-import" class="btn secondary">Cancelar</button>
+        <button id="btn-confirm-import" class="btn primary">Importar</button>
       </div>
     </div>
   </div>
 
-  <!-- Modal: Nuevo mazo -->
-  <div id="new-deck-modal" class="modal-backdrop hidden">
+  <!-- MODAL: BACKUP / GESTIÓN -->
+  <div id="modal-backup" class="modal hidden">
     <div class="modal-card">
-      <div class="modal-header">
-        <h2>Nuevo Mazo</h2>
-        <button class="modal-close" data-close="new-deck-modal">×</button>
-      </div>
-      <div class="modal-body">
-        <label class="field-label" for="new-deck-name">Nombre del mazo</label>
-        <input type="text" id="new-deck-name" class="input-field" placeholder="Ej. Vocabulario Técnico" autocomplete="off" />
+      <h3>Copia de seguridad</h3>
+      <p class="modal-desc">Tus datos se guardan en este teléfono. Exporta un archivo .JSON si quieres respaldar tu progreso o pasarlo a otro dispositivo.</p>
+      <div class="backup-actions">
+        <button id="btn-export-json" class="btn secondary full-width">Exportar progreso (.JSON)</button>
+        <label class="btn secondary full-width file-btn-label">
+          Restaurar progreso (.JSON)
+          <input type="file" id="json-restore-input" accept=".json,application/json" hidden />
+        </label>
       </div>
       <div class="modal-actions">
-        <button class="btn btn-secondary" data-close="new-deck-modal">Cancelar</button>
-        <button id="create-deck-confirm-btn" class="btn btn-primary">Crear</button>
+        <button id="btn-close-backup" class="btn primary">Cerrar</button>
       </div>
     </div>
   </div>
 
-  <!-- Modal: Eliminar mazo -->
-  <div id="delete-deck-modal" class="modal-backdrop hidden">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2>Eliminar mazo</h2>
-        <button class="modal-close" data-close="delete-deck-modal">×</button>
-      </div>
-      <div class="modal-body">
-        <p id="delete-deck-message" class="modal-text"></p>
-      </div>
-      <div class="modal-actions">
-        <button class="btn btn-secondary" data-close="delete-deck-modal">Cancelar</button>
-        <button id="confirm-delete-deck-btn" class="btn btn-danger">Eliminar</button>
-      </div>
-    </div>
-  </div>
+  <!-- TOAST / NOTIFICACIÓN -->
+  <div id="toast" class="toast hidden"></div>
 
-  <!-- Modal: Importar CSV -->
-  <div id="import-csv-modal" class="modal-backdrop hidden">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2>Importar archivo .CSV</h2>
-        <button class="modal-close" data-close="import-csv-modal">×</button>
-      </div>
-      <div class="modal-body">
-        <label class="field-label" for="csv-deck-select">¿En qué mazo quieres guardarlo?</label>
-        <select id="csv-deck-select" class="input-field"></select>
-
-        <label class="field-label" for="csv-file-input">Selecciona el archivo .CSV</label>
-        <input type="file" id="csv-file-input" accept=".csv,text/csv" class="file-input" />
-        <p class="helper-text">Se omitirán automáticamente las palabras que ya existan en ese mazo.</p>
-      </div>
-      <div class="modal-actions">
-        <button class="btn btn-secondary" data-close="import-csv-modal">Cancelar</button>
-        <button id="confirm-import-csv-btn" class="btn btn-primary">Importar</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Input oculto para restaurar respaldo JSON -->
-  <input type="file" id="json-file-input" accept=".json,application/json" class="hidden" />
-
-  <script src="app.js?v=4"></script>
+  <script src="./app.js"></script>
 </body>
 </html>
