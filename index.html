@@ -9,10 +9,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Card Flash" />
   <title>Card Flash</title>
-  <link rel="manifest" href="manifest.json?v=6" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=6" />
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=6" />
-  <link rel="stylesheet" href="style.css?v=6" />
+  <link rel="manifest" href="manifest.json?v=7" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=7" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=7" />
+  <link rel="stylesheet" href="style.css?v=7" />
 </head>
 <body>
   <div class="app-container">
@@ -92,6 +92,7 @@
           <span class="stat-new">Nuev.</span>
           <span class="stat-learn">Apr.</span>
           <span class="stat-review">Rep.</span>
+          <button type="button" class="info-dot-btn" data-info-key="counters" aria-label="Qué significan los colores">?</button>
           <span class="col-action-spacer-wide"></span>
         </div>
       </div>
@@ -103,11 +104,21 @@
     <main id="study-view" class="main-content hidden">
       <div class="study-top-meta">
         <div class="study-status-bar">
-          <span id="study-new-count" class="stat-new" title="Nuevas">0</span>
-          <span id="study-learn-count" class="stat-learn" title="Aprendiendo">0</span>
-          <span id="study-review-count" class="stat-review" title="Repasos">0</span>
+          <span class="study-stat-item stat-new" title="Tarjetas nuevas">
+            <span class="study-stat-label">Nuev.</span>
+            <strong id="study-new-count">0</strong>
+          </span>
+          <span class="study-stat-item stat-learn" title="En aprendizaje (minutos)">
+            <span class="study-stat-label">Apr.</span>
+            <strong id="study-learn-count">0</strong>
+          </span>
+          <span class="study-stat-item stat-review" title="Repasos pendientes">
+            <span class="study-stat-label">Rep.</span>
+            <strong id="study-review-count">0</strong>
+          </span>
+          <button type="button" class="info-dot-btn" data-info-key="counters" aria-label="Qué significan estos números">?</button>
         </div>
-        <span id="study-algo-pill" class="study-algo-pill">FSRS</span>
+        <button type="button" id="study-algo-pill" class="study-algo-pill" data-info-key="algorithm">FSRS</button>
       </div>
 
       <div class="study-progress-track" aria-hidden="true">
@@ -117,7 +128,7 @@
       <div id="flashcard" class="flashcard" role="button" tabindex="0" aria-label="Mostrar respuesta">
         <div class="card-meta-badges">
           <span id="card-state-badge" class="card-badge hidden"></span>
-          <span id="card-leech-badge" class="card-badge badge-leech hidden">Difícil frecuente</span>
+          <span id="card-leech-badge" class="card-badge badge-leech hidden" data-info-key="leech" role="button" tabindex="0">Difícil frecuente</span>
         </div>
         <div class="flashcard-inner">
           <div id="card-front" class="card-front"></div>
@@ -239,14 +250,20 @@
           <label class="field-label" for="settings-deck-name">Nombre del mazo</label>
           <input type="text" id="settings-deck-name" class="input-field" autocomplete="off" />
 
-          <label class="field-label" for="settings-algorithm">Algoritmo de repaso</label>
+          <div class="label-with-info">
+            <label class="field-label" for="settings-algorithm">Algoritmo de repaso</label>
+            <button type="button" class="info-dot-btn" data-info-key="algorithm" aria-label="Info sobre algoritmos">?</button>
+          </div>
           <select id="settings-algorithm" class="input-field">
             <option value="fsrs">FSRS (Recomendado — menos repasos)</option>
             <option value="sm2">SM-2 Clásico mejorado</option>
           </select>
 
           <div id="settings-retention-group">
-            <label class="field-label" for="settings-retention">Retención objetivo (FSRS)</label>
+            <div class="label-with-info">
+              <label class="field-label" for="settings-retention">Retención objetivo (FSRS)</label>
+              <button type="button" class="info-dot-btn" data-info-key="retention" aria-label="Info sobre retención">?</button>
+            </div>
             <select id="settings-retention" class="input-field">
               <option value="0.85">85% (Carga ligera)</option>
               <option value="0.90">90% (Equilibrado — estándar)</option>
@@ -257,7 +274,10 @@
 
           <div class="form-row-2">
             <div>
-              <label class="field-label" for="settings-new-limit">Nuevas / día</label>
+              <div class="label-with-info">
+                <label class="field-label" for="settings-new-limit">Nuevas / día</label>
+                <button type="button" class="info-dot-btn" data-info-key="limits" aria-label="Info sobre límites">?</button>
+              </div>
               <input type="number" id="settings-new-limit" class="input-field" min="0" max="999" inputmode="numeric" />
             </div>
             <div>
@@ -268,7 +288,10 @@
 
           <div class="form-row-2">
             <div>
-              <label class="field-label" for="settings-learning-steps">Pasos aprend. (min)</label>
+              <div class="label-with-info">
+                <label class="field-label" for="settings-learning-steps">Pasos aprend. (min)</label>
+                <button type="button" class="info-dot-btn" data-info-key="steps" aria-label="Info sobre pasos en minutos">?</button>
+              </div>
               <input type="text" id="settings-learning-steps" class="input-field" placeholder="1, 10" autocomplete="off" />
             </div>
             <div>
@@ -277,7 +300,10 @@
             </div>
           </div>
 
-          <label class="field-label" for="settings-new-order">Orden de tarjetas nuevas</label>
+          <div class="label-with-info">
+            <label class="field-label" for="settings-new-order">Orden de tarjetas nuevas</label>
+            <button type="button" class="info-dot-btn" data-info-key="newOrder" aria-label="Info sobre orden de tarjetas">?</button>
+          </div>
           <select id="settings-new-order" class="input-field">
             <option value="random">Aleatorio (evita orden predecible)</option>
             <option value="sequential">En orden de creación</option>
@@ -355,6 +381,6 @@
   <!-- Input oculto para restaurar respaldo JSON -->
   <input type="file" id="json-file-input" accept=".json,application/json" class="hidden" />
 
-  <script src="app.js?v=6"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>

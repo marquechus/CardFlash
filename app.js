@@ -1991,6 +1991,62 @@ document.querySelectorAll(".rate-btn").forEach((btn) => {
   });
 });
 
+const INFO_TOPICS = {
+  counters: {
+    title: "Significado de los colores",
+    message:
+      "• Azul (Nuev.): Tarjetas nuevas que todavía no has visto hoy (limitadas por tu cupo diario).\n\n" +
+      "• Rojo (Apr.): Tarjetas en aprendizaje o reaprendizaje que estás repitiendo en pasos de minutos (ej. 1m, 10m).\n\n" +
+      "• Verde (Rep.): Tarjetas ya graduadas de días anteriores que te toca repasar hoy. El primer día siempre está en 0 hasta que pasen sus días de intervalo."
+  },
+  algorithm: {
+    title: "Algoritmos de repaso",
+    message:
+      "• FSRS (Recomendado): Algoritmo moderno que calcula tu curva de olvido según la dificultad de cada tarjeta y tu retención objetivo. Logra la misma memoria con ~20-30% menos repasos.\n\n" +
+      "• SM-2 Clásico: Fórmula tradicional de Anki con factor de facilidad fijo que multiplica los intervalos tras cada acierto."
+  },
+  retention: {
+    title: "Retención objetivo (FSRS)",
+    message:
+      "Porcentaje de probabilidad de recordar una tarjeta justo el día que te vuelve a tocar.\n\n" +
+      "• 85%: Menos repasos diarios, más relajado.\n" +
+      "• 90%: Equilibrio ideal para idiomas (recomendado).\n" +
+      "• 92-95%: Intervalos más cortos para exámenes o vocabulario exigente."
+  },
+  limits: {
+    title: "Límites diarios",
+    message:
+      "Controla cuántas tarjetas nuevas y cuántos repasos pendientes aparecen como máximo cada día en este mazo.\n\n" +
+      "Pon 0 si quieres estudiar sin límite diario. Si llegas al límite, siempre puedes pulsar «Seguir estudiando (sin límite)» al terminar."
+  },
+  steps: {
+    title: "Pasos en minutos",
+    message:
+      "• Pasos aprend.: Minutos que tarda en volver una tarjeta nueva antes de graduarse a días (ej. «1, 10» = la ves al minuto y luego a los 10 min).\n\n" +
+      "• Pasos fallo: Minutos que tarda en volver una tarjeta que ya sabías cuando fallas con «Otra vez»."
+  },
+  newOrder: {
+    title: "Orden de tarjetas nuevas",
+    message:
+      "• Aleatorio: Mezcla las tarjetas nuevas para no memorizarlas por su posición en la lista.\n\n" +
+      "• En orden: Las muestra exactamente en el orden en que las añadiste o importaste."
+  },
+  leech: {
+    title: "Tarjeta difícil frecuente",
+    message:
+      "Has fallado esta tarjeta varias veces cuando ya estaba en repaso.\n\n" +
+      "Consejo: Pulsa el icono de lápiz (✏️) arriba para simplificarla, añadir una frase de ejemplo o una pista que te ayude a recordarla."
+  }
+};
+
+document.addEventListener("click", (e) => {
+  const trigger = e.target.closest("[data-info-key]");
+  if (!trigger) return;
+  e.stopPropagation();
+  const topic = INFO_TOPICS[trigger.getAttribute("data-info-key")];
+  if (topic) showAlert(topic.message, topic.title);
+});
+
 /* ---------------- Registro de Service Worker e inicio ---------------- */
 
 function registerServiceWorker() {
