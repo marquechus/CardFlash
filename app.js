@@ -1,6 +1,22 @@
-const STORAGE_KEY = "minianki_db_v1";
+const LEGACY_STORAGE_KEY = "minianki_db_v1";
+const IDB_NAME = "cardflash_idb";
+const IDB_VERSION = 1;
+const IDB_STORE = "kv";
+const IDB_KEY = "main_db";
 
-let db = loadDatabase();
+let db = {
+  schemaVersion: 1,
+  meta: { createdAt: Date.now(), lastBackupAt: null },
+  decks: {}
+};
+
+let storageBackend = "indexeddb";
+let isPersistentStorage = false;
+let swRegistration = null;
+let saveQueue = Promise.resolve();
+let toastTimer = null;
+let activeDialogResolver = null;
+
 let currentDeckName = null;
 let studyQueue = [];
 let currentCard = null;
@@ -12,44 +28,353 @@ function on(id, event, handler) {
   if (el) el.addEventListener(event, handler);
 }
 
-function loadDatabase() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed.decks === "object") return parsed;
-    }
-  } catch (e) {
-    console.error("Error leyendo base de datos:", e);
-  }
-  const initial = { decks: { "Alemán B1": [] } };
-  saveDatabase(initial);
-  return initial;
-}
-
-function saveDatabase(data = db) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-}
-
-function stripHTML(html) {
-  const tmp = document.createElement("div");
-  tmp.innerHTML = html || "";
-  return (tmp.textContent || tmp.innerText || "").trim();
-}
+/* ---------------- Utilidades de texto y saneamiento ---------------- */
 
 function normalizeWord(text) {
-  return (text || "").trim().toLowerCase();
+  return String(text || "").trim().toLowerCase();
 }
 
 function escapeHTML(str) {
-  const div = document.createElement("div");
-  div.textContent = String(str ?? "");
-  return div.innerHTML;
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
+
+function stripHTML(html) {
+  const doc = new DOMParser().parseFromString(String(html || ""), "text/html");
+  return (doc.body.textContent || "").trim();
+}
+
+function sanitizeCardHTML(html) {
+  const allowedTags = new Set(["B", "I", "STRONG", "EM", "BR", "U", "SMALL", "SPAN"]);
+  const doc = new DOMParser().parseFromString(String(html || ""), "text/html");
+
+  function cleanNode(node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return escapeHTML(node.textContent);
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) {
+      return "";
+    }
+    const tag = node.tagName.toUpperCase();
+    const children = Array.from(node.childNodes).map(cleanNode).join("");
+    if (!allowedTags.has(tag)) {
+      return children;
+    }
+    if (tag === "BR") return "<br>";
+    const lower = tag.toLowerCase();
+    return `<${lower}>${children}</${lower}>`;
+  }
+
+  return Array.from(doc.body.childNodes).map(cleanNode).join("");
+}
+
+function buildBackHTML(meaning, example) {
+  let html = `<b>${escapeHTML(meaning)}</b>`;
+  if (example) {
+    html += `<br><br><i>${escapeHTML(example)}</i>`;
+  }
+  return html;
+}
+
+/* ---------------- Persistencia IndexedDB + migración ---------------- */
+
+function withTimeout(promise, ms, label = "Operación") {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} excedió ${ms}ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+function openIDB() {
+  const openPromise = new Promise((resolve, reject) => {
+    if (!("indexedDB" in window)) {
+      reject(new Error("IndexedDB no disponible"));
+      return;
+    }
+    const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+    req.onupgradeneeded = () => {
+      const idb = req.result;
+      if (!idb.objectStoreNames.contains(IDB_STORE)) {
+        idb.createObjectStore(IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error("Error abriendo IndexedDB"));
+    req.onblocked = () => reject(new Error("IndexedDB bloqueado"));
+  });
+  return withTimeout(openPromise, 1500, "openIDB");
+}
+
+async function idbGet(key) {
+  const idb = await openIDB();
+  const getPromise = new Promise((resolve, reject) => {
+    const tx = idb.transaction(IDB_STORE, "readonly");
+    const store = tx.objectStore(IDB_STORE);
+    const req = store.get(key);
+    req.onsuccess = () => resolve(req.result ?? null);
+    req.onerror = () => reject(req.error || new Error("Error leyendo IndexedDB"));
+    tx.onabort = () => reject(tx.error || new Error("Transacción abortada"));
+    tx.onerror = () => reject(tx.error || new Error("Error en transacción"));
+    tx.oncomplete = () => idb.close();
+  });
+  return withTimeout(getPromise, 1500, "idbGet");
+}
+
+async function idbSet(key, value) {
+  const idb = await openIDB();
+  const setPromise = new Promise((resolve, reject) => {
+    const tx = idb.transaction(IDB_STORE, "readwrite");
+    const store = tx.objectStore(IDB_STORE);
+    const req = store.put(value, key);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error || new Error("Error escribiendo IndexedDB"));
+    tx.onabort = () => reject(tx.error || new Error("Transacción abortada"));
+    tx.onerror = () => reject(tx.error || new Error("Error en transacción"));
+    tx.oncomplete = () => idb.close();
+  });
+  return withTimeout(setPromise, 1500, "idbSet");
+}
+
+function normalizeCard(card, fallbackIdx = 0) {
+  if (!card || typeof card !== "object") return null;
+  const front = String(card.front ?? "").trim();
+  const back = String(card.back ?? "").trim();
+  if (!front || !back) return null;
+  return {
+    id: String(card.id || `card_${Date.now()}_${fallbackIdx}_${Math.random().toString(36).slice(2, 6)}`),
+    front,
+    back,
+    reps: Number.isFinite(Number(card.reps)) ? Number(card.reps) : 0,
+    interval: Number.isFinite(Number(card.interval)) ? Number(card.interval) : 0,
+    ease: Number.isFinite(Number(card.ease)) ? Math.max(1.3, Number(card.ease)) : 2.5,
+    due: Number.isFinite(Number(card.due)) ? Number(card.due) : Date.now()
+  };
+}
+
+function normalizeDatabase(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  if (!raw.decks || typeof raw.decks !== "object" || Array.isArray(raw.decks)) return null;
+
+  const cleanDecks = {};
+  for (const [deckName, cards] of Object.entries(raw.decks)) {
+    const cleanName = String(deckName || "").trim();
+    if (!cleanName || !Array.isArray(cards)) continue;
+    cleanDecks[cleanName] = cards
+      .map((c, idx) => normalizeCard(c, idx))
+      .filter(Boolean);
+  }
+
+  return {
+    schemaVersion: 1,
+    meta: {
+      createdAt: raw.meta?.createdAt || Date.now(),
+      lastBackupAt: raw.meta?.lastBackupAt || null
+    },
+    decks: cleanDecks
+  };
+}
+
+function requestPersistentStorage() {
+  try {
+    if (navigator.storage && typeof navigator.storage.persist === "function") {
+      navigator.storage
+        .persist()
+        .then((granted) => {
+          isPersistentStorage = Boolean(granted);
+        })
+        .catch(() => {
+          isPersistentStorage = false;
+        });
+    }
+  } catch {
+    isPersistentStorage = false;
+  }
+}
+
+function hydrateSyncFromLocalStorage() {
+  try {
+    const raw = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = normalizeDatabase(JSON.parse(raw));
+    if (parsed) {
+      db = parsed;
+      return true;
+    }
+  } catch {
+    // Ignorar errores de parseo en caché inicial
+  }
+  return false;
+}
+
+async function initDatabase() {
+  requestPersistentStorage();
+
+  try {
+    const stored = await idbGet(IDB_KEY);
+    const normalizedIDB = normalizeDatabase(stored);
+    if (normalizedIDB) {
+      db = normalizedIDB;
+      storageBackend = "indexeddb";
+      return;
+    }
+
+    // Migrar datos previos desde localStorage si existen
+    const rawLegacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (rawLegacy) {
+      const parsedLegacy = normalizeDatabase(JSON.parse(rawLegacy));
+      if (parsedLegacy) {
+        db = parsedLegacy;
+        await idbSet(IDB_KEY, db);
+        storageBackend = "indexeddb";
+        showToast("Datos migrados a almacenamiento seguro offline", "success");
+        return;
+      }
+    }
+
+    db = {
+      schemaVersion: 1,
+      meta: { createdAt: Date.now(), lastBackupAt: null },
+      decks: { "Alemán B1": [] }
+    };
+    await idbSet(IDB_KEY, db);
+    storageBackend = "indexeddb";
+  } catch (err) {
+    console.warn("IndexedDB no disponible, usando localStorage:", err);
+    storageBackend = "localstorage";
+    if (hydrateSyncFromLocalStorage()) return;
+    db = {
+      schemaVersion: 1,
+      meta: { createdAt: Date.now(), lastBackupAt: null },
+      decks: { "Alemán B1": [] }
+    };
+    saveDatabase();
+  }
+}
+
+function saveDatabase(data = db) {
+  const snapshot = JSON.parse(JSON.stringify(data));
+  saveQueue = saveQueue
+    .then(async () => {
+      if (storageBackend === "indexeddb") {
+        await idbSet(IDB_KEY, snapshot);
+      }
+      try {
+        localStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(snapshot));
+      } catch {
+        // Ignorar QuotaExceededError en espejo secundario
+      }
+    })
+    .catch((err) => {
+      console.error("Error guardando base de datos:", err);
+      showToast("Error al guardar datos localmente", "error");
+    });
+  return saveQueue;
+}
+
+/* ---------------- Notificaciones Toast y Diálogos in-app ---------------- */
+
+function showToast(message, type = "info", duration = 2600) {
+  const toast = document.getElementById("app-toast");
+  if (!toast) return;
+  if (toastTimer) clearTimeout(toastTimer);
+  toast.textContent = message;
+  toast.className = "app-toast";
+  if (type === "success") toast.classList.add("toast-success");
+  if (type === "error") toast.classList.add("toast-error");
+  toast.classList.remove("hidden");
+  toastTimer = setTimeout(() => {
+    toast.classList.add("hidden");
+  }, duration);
+}
+
+function closeDialog(result = null) {
+  closeModal("dialog-modal");
+  if (activeDialogResolver) {
+    const resolve = activeDialogResolver;
+    activeDialogResolver = null;
+    resolve(result);
+  }
+}
+
+function showDialog({ title = "Aviso", message = "", buttons = [{ label: "Aceptar", value: true, variant: "primary" }] }) {
+  if (activeDialogResolver) closeDialog(null);
+
+  const titleEl = document.getElementById("dialog-title");
+  const msgEl = document.getElementById("dialog-message");
+  const actionsEl = document.getElementById("dialog-actions");
+  if (!titleEl || !msgEl || !actionsEl) return Promise.resolve(null);
+
+  titleEl.textContent = title;
+  msgEl.textContent = message;
+  actionsEl.innerHTML = "";
+  actionsEl.className = buttons.length > 2 ? "modal-actions-stack" : "modal-actions";
+
+  return new Promise((resolve) => {
+    activeDialogResolver = resolve;
+    buttons.forEach((btnCfg) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `btn btn-${btnCfg.variant || "secondary"}`;
+      if (buttons.length > 2) btn.classList.add("full-width");
+      btn.textContent = btnCfg.label;
+      btn.addEventListener("click", () => closeDialog(btnCfg.value));
+      actionsEl.appendChild(btn);
+    });
+    openModal("dialog-modal");
+  });
+}
+
+function showAlert(message, title = "Aviso") {
+  return showDialog({
+    title,
+    message,
+    buttons: [{ label: "Entendido", value: true, variant: "primary" }]
+  });
+}
+
+function showConfirm(message, title = "Confirmar", confirmLabel = "Confirmar", danger = false) {
+  return showDialog({
+    title,
+    message,
+    buttons: [
+      { label: "Cancelar", value: false, variant: "secondary" },
+      { label: confirmLabel, value: true, variant: danger ? "danger" : "primary" }
+    ]
+  });
+}
+
+on("dialog-close-x", "click", () => closeDialog(null));
+
+/* ---------------- Estado de red / offline ---------------- */
+
+function updateOfflineBadge() {
+  const badge = document.getElementById("offline-badge");
+  if (!badge) return;
+  badge.classList.toggle("hidden", navigator.onLine);
+}
+
+window.addEventListener("online", () => {
+  updateOfflineBadge();
+  showToast("Conexión restablecida", "success", 2000);
+});
+
+window.addEventListener("offline", () => {
+  updateOfflineBadge();
+  showToast("Modo sin conexión activo", "info", 2200);
+});
+
+/* ---------------- Conteos y render de mazos ---------------- */
 
 function getDeckCounts(cards) {
   const now = Date.now();
-  let newCount = 0, learnCount = 0, reviewCount = 0;
+  let newCount = 0;
+  let learnCount = 0;
+  let reviewCount = 0;
   for (const c of cards) {
     if (!c.reps || c.reps === 0) newCount++;
     else if ((c.due || 0) <= now) {
@@ -113,7 +438,8 @@ function renderDecks() {
   });
 }
 
-// Menú desplegable (3 barras)
+/* ---------------- Menú desplegable ---------------- */
+
 function toggleDropdown(forceState) {
   const dropdownMenu = document.getElementById("dropdown-menu");
   const menuBtn = document.getElementById("menu-btn");
@@ -135,7 +461,8 @@ document.addEventListener("click", (e) => {
   if (wrapper && !wrapper.contains(e.target)) toggleDropdown(false);
 });
 
-// Modales
+/* ---------------- Gestión de modales ---------------- */
+
 function openModal(id) {
   const el = document.getElementById(id);
   if (el) el.classList.remove("hidden");
@@ -148,6 +475,29 @@ function closeModal(id) {
 
 document.querySelectorAll("[data-close]").forEach((btn) => {
   btn.addEventListener("click", () => closeModal(btn.getAttribute("data-close")));
+});
+
+document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
+  backdrop.addEventListener("click", (e) => {
+    if (e.target !== backdrop) return;
+    if (backdrop.id === "dialog-modal") {
+      closeDialog(null);
+    } else {
+      closeModal(backdrop.id);
+    }
+  });
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const openBackdrops = Array.from(document.querySelectorAll(".modal-backdrop:not(.hidden)"));
+  if (openBackdrops.length === 0) return;
+  const topModal = openBackdrops[openBackdrops.length - 1];
+  if (topModal.id === "dialog-modal") {
+    closeDialog(null);
+  } else {
+    closeModal(topModal.id);
+  }
 });
 
 function populateDeckSelect(selectId, preferredDeck = null) {
@@ -163,27 +513,30 @@ function populateDeckSelect(selectId, preferredDeck = null) {
   if (preferredDeck && db.decks[preferredDeck]) select.value = preferredDeck;
 }
 
-// Crear y eliminar mazos
+/* ---------------- Crear y eliminar mazos ---------------- */
+
 on("new-deck-btn", "click", () => {
   const input = document.getElementById("new-deck-name");
   if (input) input.value = "";
   openModal("new-deck-modal");
-  setTimeout(() => input && input.focus(), 50);
+  setTimeout(() => input && input.focus(), 60);
 });
 
-on("create-deck-confirm-btn", "click", () => {
+on("new-deck-form", "submit", async (e) => {
+  e.preventDefault();
   const input = document.getElementById("new-deck-name");
   const name = input ? input.value.trim() : "";
   if (!name) return;
   const existing = Object.keys(db.decks).find((d) => d.toLowerCase() === name.toLowerCase());
   if (existing) {
-    alert(`Ya existe un mazo llamado "${existing}".`);
+    await showAlert(`Ya existe un mazo llamado "${existing}".`, "Nombre duplicado");
     return;
   }
   db.decks[name] = [];
   saveDatabase();
   renderDecks();
   closeModal("new-deck-modal");
+  showToast(`Mazo "${name}" creado`, "success");
 });
 
 function openDeleteDeckModal(name) {
@@ -198,14 +551,17 @@ function openDeleteDeckModal(name) {
 
 on("confirm-delete-deck-btn", "click", () => {
   if (!deckToDelete) return;
+  const deletedName = deckToDelete;
   delete db.decks[deckToDelete];
   saveDatabase();
   deckToDelete = null;
   renderDecks();
   closeModal("delete-deck-modal");
+  showToast(`Mazo "${deletedName}" eliminado`);
 });
 
-// Añadir palabra manualmente
+/* ---------------- Añadir palabra manualmente ---------------- */
+
 function checkDuplicateWord() {
   const deckName = document.getElementById("word-deck-select")?.value;
   const frontVal = document.getElementById("word-front-input")?.value;
@@ -237,9 +593,9 @@ on("word-deck-select", "change", () => {
   checkDuplicateWord();
 });
 
-on("add-word-btn", "click", () => {
+on("add-word-btn", "click", async () => {
   if (Object.keys(db.decks).length === 0) {
-    alert("Primero crea un mazo pulsando '+ Nuevo Mazo'.");
+    await showAlert("Primero crea un mazo pulsando '+ Nuevo Mazo'.", "Sin mazos");
     return;
   }
   populateDeckSelect("word-deck-select", currentDeckName);
@@ -249,32 +605,34 @@ on("add-word-btn", "click", () => {
   document.getElementById("duplicate-warning")?.classList.add("hidden");
   document.getElementById("word-saved-toast")?.classList.add("hidden");
   openModal("add-word-modal");
-  setTimeout(() => document.getElementById("word-front-input")?.focus(), 50);
+  setTimeout(() => document.getElementById("word-front-input")?.focus(), 60);
 });
 
-function handleSaveWord(keepOpen) {
+async function handleSaveWord(keepOpen) {
   const deckName = document.getElementById("word-deck-select").value;
   const front = document.getElementById("word-front-input").value.trim();
   const meaning = document.getElementById("word-meaning-input").value.trim();
   const example = document.getElementById("word-example-input").value.trim();
 
   if (!deckName || !front || !meaning) {
-    alert("Escribe al menos la palabra y su significado.");
+    await showAlert("Escribe al menos la palabra y su significado.", "Campos obligatorios");
     return;
   }
 
   const duplicate = checkDuplicateWord();
-  if (duplicate && !confirm(`La palabra "${front}" ya está en "${deckName}". ¿Quieres añadirla de todas formas?`)) {
-    return;
+  if (duplicate) {
+    const proceed = await showConfirm(
+      `La palabra "${front}" ya está en "${deckName}". ¿Quieres añadirla de todas formas?`,
+      "Palabra duplicada",
+      "Añadir igual"
+    );
+    if (!proceed) return;
   }
-
-  let backHTML = `<b>${escapeHTML(meaning)}</b>`;
-  if (example) backHTML += `<br><br><i>${escapeHTML(example)}</i>`;
 
   db.decks[deckName].push({
     id: `card_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     front,
-    back: backHTML,
+    back: buildBackHTML(meaning, example),
     reps: 0,
     interval: 0,
     ease: 2.5,
@@ -297,13 +655,18 @@ function handleSaveWord(keepOpen) {
     document.getElementById("word-front-input")?.focus();
   } else {
     closeModal("add-word-modal");
+    showToast("Tarjeta guardada", "success");
   }
 }
 
 on("save-word-next-btn", "click", () => handleSaveWord(true));
-on("save-word-close-btn", "click", () => handleSaveWord(false));
+on("add-word-form", "submit", (e) => {
+  e.preventDefault();
+  handleSaveWord(false);
+});
 
-// Importar CSV y respaldos JSON
+/* ---------------- Importar CSV y respaldos JSON ---------------- */
+
 on("menu-import-csv", "click", () => {
   toggleDropdown(false);
   if (Object.keys(db.decks).length === 0) {
@@ -325,47 +688,92 @@ function parseCSV(text) {
     if (text[i] === "\t") { delimiter = "\t"; break; }
   }
   const rows = [];
-  let row = [], field = "", inQuotes = false;
+  let row = [];
+  let field = "";
+  let inQuotes = false;
   for (let i = 0; i < text.length; i++) {
-    const ch = text[i], next = text[i + 1];
+    const ch = text[i];
+    const next = text[i + 1];
     if (inQuotes) {
-      if (ch === '"' && next === '"') { field += '"'; i++; }
-      else if (ch === '"') inQuotes = false;
-      else field += ch;
+      if (ch === '"' && next === '"') {
+        field += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        field += ch;
+      }
     } else {
-      if (ch === '"') inQuotes = true;
-      else if (ch === delimiter) { row.push(field); field = ""; }
-      else if (ch === "\n" || (ch === "\r" && next === "\n")) {
+      if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === delimiter) {
+        row.push(field);
+        field = "";
+      } else if (ch === "\n" || (ch === "\r" && next === "\n")) {
         if (ch === "\r") i++;
-        row.push(field); rows.push(row); row = []; field = "";
-      } else field += ch;
+        row.push(field);
+        rows.push(row);
+        row = [];
+        field = "";
+      } else if (ch === "\r") {
+        row.push(field);
+        rows.push(row);
+        row = [];
+        field = "";
+      } else {
+        field += ch;
+      }
     }
   }
-  if (field.length > 0 || row.length > 0) { row.push(field); rows.push(row); }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
   return rows;
 }
 
-on("confirm-import-csv-btn", "click", () => {
+on("confirm-import-csv-btn", "click", async () => {
   const deckName = document.getElementById("csv-deck-select").value;
   const file = document.getElementById("csv-file-input").files[0];
-  if (!file) { alert("Selecciona un archivo .CSV primero."); return; }
+  if (!file) {
+    await showAlert("Selecciona un archivo .CSV primero.", "Falta archivo");
+    return;
+  }
+  if (!deckName || !db.decks[deckName]) {
+    await showAlert("Selecciona un mazo válido.", "Error");
+    return;
+  }
 
   const reader = new FileReader();
-  reader.onload = (e) => {
-    const rows = parseCSV(e.target.result);
+  reader.onload = async (e) => {
+    const rows = parseCSV(String(e.target.result || ""));
     const existingSet = new Set(db.decks[deckName].map((c) => normalizeWord(c.front)));
-    let added = 0, skipped = 0;
+    const headerWords = new Set(["frente", "front", "palabra", "word", "pregunta", "term", "término"]);
+    let added = 0;
+    let skipped = 0;
 
     rows.forEach((cols, idx) => {
       if (cols.length < 2) return;
-      const front = cols[0].trim(), back = cols[1].trim();
-      if (!front || !back || (idx === 0 && normalizeWord(front) === "frente")) return;
+      const front = String(cols[0] || "").trim();
+      const meaning = String(cols[1] || "").trim();
+      const example = String(cols[2] || "").trim();
+      if (!front || !meaning) return;
+      if (idx === 0 && headerWords.has(normalizeWord(front))) return;
+
       const norm = normalizeWord(front);
-      if (existingSet.has(norm)) { skipped++; return; }
+      if (existingSet.has(norm)) {
+        skipped++;
+        return;
+      }
       existingSet.add(norm);
       db.decks[deckName].push({
-        id: `csv_${Date.now()}_${idx}`,
-        front, back, reps: 0, interval: 0, ease: 2.5, due: Date.now()
+        id: `csv_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+        front,
+        back: buildBackHTML(meaning, example),
+        reps: 0,
+        interval: 0,
+        ease: 2.5,
+        due: Date.now()
       });
       added++;
     });
@@ -373,48 +781,146 @@ on("confirm-import-csv-btn", "click", () => {
     saveDatabase();
     renderDecks();
     closeModal("import-csv-modal");
-    alert(`Importación completada en "${deckName}":\n• ${added} palabras nuevas añadidas\n• ${skipped} duplicadas omitidas`);
+    await showAlert(
+      `Importación completada en "${deckName}":\n• ${added} palabras nuevas añadidas\n• ${skipped} duplicadas omitidas`,
+      "CSV importado"
+    );
+  };
+  reader.onerror = () => {
+    showAlert("No se pudo leer el archivo seleccionado.", "Error de lectura");
   };
   reader.readAsText(file, "UTF-8");
 });
 
-on("menu-export-json", "click", () => {
+on("menu-export-json", "click", async () => {
   toggleDropdown(false);
-  const blob = new Blob([JSON.stringify(db, null, 2)], { type: "application/json" });
+  db.meta.lastBackupAt = Date.now();
+  await saveDatabase();
+
+  const filename = `cardflash_respaldo_${new Date().toISOString().slice(0, 10)}.json`;
+  const payload = JSON.stringify(db, null, 2);
+  const blob = new Blob([payload], { type: "application/json" });
+
+  // En iOS PWA standalone, navigator.share permite guardar directo en Archivos/iCloud
+  try {
+    if (typeof File === "function" && navigator.canShare) {
+      const file = new File([blob], filename, { type: "application/json" });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: "Respaldo Card Flash"
+        });
+        showToast("Respaldo compartido/guardado", "success");
+        return;
+      }
+    }
+  } catch (err) {
+    if (err && err.name === "AbortError") return;
+  }
+
+  // Fallback compatible con Safari iOS y escritorio
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `cardflash_respaldo_${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = filename;
+  a.style.display = "none";
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => {
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, 10000);
+  showToast("Respaldo .JSON generado", "success");
 });
 
 on("menu-import-json", "click", () => {
   toggleDropdown(false);
   const input = document.getElementById("json-file-input");
-  if (input) { input.value = ""; input.click(); }
+  if (input) {
+    input.value = "";
+    input.click();
+  }
 });
 
 on("json-file-input", "change", () => {
   const file = document.getElementById("json-file-input").files[0];
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = (e) => {
+  reader.onload = async (e) => {
     try {
-      const parsed = JSON.parse(e.target.result);
-      if (!parsed || typeof parsed.decks !== "object") throw new Error("Formato inválido");
-      db = parsed;
-      saveDatabase();
+      const parsed = normalizeDatabase(JSON.parse(String(e.target.result || "")));
+      if (!parsed) throw new Error("Formato inválido");
+
+      const incomingDecks = Object.keys(parsed.decks).length;
+      const incomingCards = Object.values(parsed.decks).reduce((acc, arr) => acc + arr.length, 0);
+
+      const mode = await showDialog({
+        title: "Restaurar respaldo",
+        message: `El archivo contiene ${incomingDecks} mazos y ${incomingCards} tarjetas.\n¿Cómo quieres importarlo?`,
+        buttons: [
+          { label: "Fusionar con mis mazos", value: "merge", variant: "primary" },
+          { label: "Reemplazar todo", value: "replace", variant: "danger" },
+          { label: "Cancelar", value: "cancel", variant: "secondary" }
+        ]
+      });
+
+      if (!mode || mode === "cancel") return;
+
+      if (mode === "replace") {
+        db = parsed;
+      } else {
+        for (const [name, cards] of Object.entries(parsed.decks)) {
+          if (!db.decks[name]) {
+            db.decks[name] = cards;
+          } else {
+            const existing = new Set(db.decks[name].map((c) => normalizeWord(c.front)));
+            for (const c of cards) {
+              const norm = normalizeWord(c.front);
+              if (!existing.has(norm)) {
+                existing.add(norm);
+                db.decks[name].push(c);
+              }
+            }
+          }
+        }
+      }
+
+      await saveDatabase();
       renderDecks();
-      alert("Respaldo .JSON restaurado correctamente.");
+      showToast("Respaldo restaurado correctamente", "success");
     } catch {
-      alert("El archivo seleccionado no es un respaldo válido de Card Flash.");
+      await showAlert("El archivo seleccionado no es un respaldo válido de Card Flash.", "Archivo inválido");
     }
+  };
+  reader.onerror = () => {
+    showAlert("No se pudo leer el archivo seleccionado.", "Error de lectura");
   };
   reader.readAsText(file, "UTF-8");
 });
 
-// Modo estudio
+on("menu-storage-info", "click", async () => {
+  toggleDropdown(false);
+  const deckNames = Object.keys(db.decks);
+  const totalCards = deckNames.reduce((acc, k) => acc + (db.decks[k]?.length || 0), 0);
+  const swActive = Boolean(navigator.serviceWorker && navigator.serviceWorker.controller);
+  const backupStr = db.meta?.lastBackupAt
+    ? new Date(db.meta.lastBackupAt).toLocaleString("es-ES")
+    : "Nunca (recomendado hacer copia periódica)";
+
+  const lines = [
+    `• Red actual: ${navigator.onLine ? "Conectado" : "Sin conexión (Modo Offline)"}`,
+    `• Caché Offline (SW): ${swActive ? "Activa y lista" : "Instalándose / recarga para activar"}`,
+    `• Base de datos: ${storageBackend === "indexeddb" ? "IndexedDB" : "localStorage"}`,
+    `• Almacenamiento persistente: ${isPersistentStorage ? "Concedido" : "Estándar del navegador"}`,
+    `• Contenido: ${deckNames.length} mazos, ${totalCards} tarjetas`,
+    `• Último respaldo .JSON: ${backupStr}`
+  ];
+
+  await showAlert(lines.join("\n"), "Estado offline y datos");
+});
+
+/* ---------------- Modo estudio ---------------- */
+
 function startStudy(deckName) {
   currentDeckName = deckName;
   const now = Date.now();
@@ -470,11 +976,12 @@ function showNextCard() {
   currentCard = studyQueue[0];
   showingFront = true;
   flashcardEl.classList.remove("hidden");
+  flashcardEl.scrollTop = 0;
   doneEl.classList.add("hidden");
   document.getElementById("card-front").textContent = currentCard.front;
   document.getElementById("card-divider").classList.add("hidden");
   document.getElementById("card-back").classList.add("hidden");
-  document.getElementById("card-back").innerHTML = currentCard.back;
+  document.getElementById("card-back").innerHTML = sanitizeCardHTML(currentCard.back);
   showBtn.classList.remove("hidden");
   ratingBtns.classList.add("hidden");
 }
@@ -495,15 +1002,25 @@ function revealAnswer() {
 }
 
 on("show-answer-btn", "click", revealAnswer);
-on("flashcard", "click", revealAnswer);
+on("flashcard", "click", () => {
+  const sel = window.getSelection ? window.getSelection().toString() : "";
+  if (sel) return;
+  revealAnswer();
+});
+on("flashcard", "keydown", (e) => {
+  if (e.key === " " || e.key === "Enter") {
+    e.preventDefault();
+    revealAnswer();
+  }
+});
 
 document.querySelectorAll(".rate-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     if (!currentCard) return;
     const rate = btn.getAttribute("data-rate");
     const dayMs = 24 * 60 * 60 * 1000;
-    let ivl = currentCard.interval || 0;
-    let ease = currentCard.ease || 2.5;
+    const ivl = currentCard.interval || 0;
+    const ease = currentCard.ease || 2.5;
     studyQueue.shift();
 
     if (rate === "again") {
@@ -533,7 +1050,35 @@ document.querySelectorAll(".rate-btn").forEach((btn) => {
   });
 });
 
-if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("./sw.js").catch(() => {});
+/* ---------------- Registro de Service Worker e inicio ---------------- */
+
+function registerServiceWorker() {
+  if (!("serviceWorker" in navigator)) return;
+  navigator.serviceWorker
+    .register("./sw.js")
+    .then((reg) => {
+      swRegistration = reg;
+      reg.addEventListener("updatefound", () => {
+        const installing = reg.installing;
+        if (!installing) return;
+        installing.addEventListener("statechange", () => {
+          if (installing.state === "installed" && navigator.serviceWorker.controller) {
+            showToast("Nueva versión lista sin conexión", "success");
+          }
+        });
+      });
+    })
+    .catch(() => {});
 }
-renderDecks();
+
+async function bootstrap() {
+  updateOfflineBadge();
+  registerServiceWorker();
+  if (hydrateSyncFromLocalStorage()) {
+    renderDecks();
+  }
+  await initDatabase();
+  renderDecks();
+}
+
+bootstrap();

@@ -12,6 +12,7 @@
   --stat-learn: #f87171;
   --stat-review: #4ade80;
   --danger-red: #ef4444;
+  --warning-amber: #f59e0b;
 }
 
 * {
@@ -21,6 +22,12 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+  touch-action: manipulation;
+  background-color: var(--bg-main);
+}
+
 body {
   background-color: var(--bg-main);
   color: var(--text-primary);
@@ -28,6 +35,16 @@ body {
   min-height: 100dvh;
   display: flex;
   justify-content: center;
+  touch-action: manipulation;
+}
+
+button,
+.deck-card,
+.flashcard,
+select,
+input,
+textarea {
+  touch-action: manipulation;
 }
 
 .app-container {
@@ -48,6 +65,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   padding: 6px 0 18px;
   position: relative;
 }
@@ -56,15 +74,32 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: 1;
+  min-width: 0;
 }
 
 .app-header h1 {
   font-size: 1.45rem;
   font-weight: 700;
   letter-spacing: -0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.offline-badge {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fcd34d;
 }
 
 .icon-btn {
+  flex-shrink: 0;
   background: var(--bg-surface);
   border: 1px solid var(--border-color);
   color: var(--text-primary);
@@ -86,6 +121,7 @@ body {
 /* Menú desplegable animado */
 .menu-wrapper {
   position: relative;
+  flex-shrink: 0;
 }
 
 .dropdown-menu {
@@ -148,6 +184,7 @@ body {
 /* Contenido principal y lista de mazos */
 .main-content {
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -281,18 +318,28 @@ body {
 
 .flashcard {
   flex: 1;
+  min-height: 240px;
+  max-height: calc(100dvh - 210px);
   background: var(--bg-surface);
   border: 1px solid var(--border-color);
   border-radius: 18px;
-  padding: 28px 22px;
+  padding: 24px 20px;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  margin-bottom: 16px;
+  cursor: pointer;
+  outline: none;
+}
+
+.flashcard-inner {
+  margin: auto 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
   align-items: center;
   text-align: center;
-  margin-bottom: 16px;
-  min-height: 280px;
-  cursor: pointer;
 }
 
 .card-front {
@@ -432,7 +479,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 16px);
   z-index: 200;
   animation: fadeIn 0.18s ease;
 }
@@ -445,6 +492,9 @@ body {
 .modal-card {
   width: 100%;
   max-width: 440px;
+  max-height: 88dvh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   background: #222222;
   border: 1px solid #3a3a3a;
   border-radius: 18px;
@@ -471,7 +521,7 @@ body {
   font-size: 1.6rem;
   line-height: 1;
   cursor: pointer;
-  padding: 2px 6px;
+  padding: 4px 8px;
 }
 
 .modal-body {
@@ -493,13 +543,14 @@ body {
   opacity: 0.8;
 }
 
+/* >= 16px evita que Safari iOS haga zoom automático al enfocar un campo */
 .input-field {
   width: 100%;
   background: var(--bg-input);
   border: 1px solid var(--border-color);
   border-radius: 11px;
   color: var(--text-primary);
-  font-size: 0.98rem;
+  font-size: 16px;
   padding: 12px 13px;
   font-family: inherit;
   outline: none;
@@ -511,15 +562,17 @@ body {
 
 .file-input {
   color: var(--text-secondary);
-  font-size: 0.9rem;
+  font-size: 0.94rem;
   padding: 8px 0;
+  width: 100%;
 }
 
 .helper-text,
 .modal-text {
-  font-size: 0.88rem;
+  font-size: 0.92rem;
   color: var(--text-secondary);
-  line-height: 1.45;
+  line-height: 1.5;
+  white-space: pre-line;
 }
 
 .warning-box {
@@ -551,4 +604,87 @@ body {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+/* Toast flotante */
+.app-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 84px);
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  background: #2c2c2e;
+  color: #f5f5f5;
+  border: 1px solid #444;
+  border-radius: 999px;
+  padding: 10px 18px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+  z-index: 300;
+  text-align: center;
+  animation: toastSlideUp 0.2s ease;
+}
+
+.app-toast.toast-success {
+  border-color: rgba(74, 222, 128, 0.5);
+  color: #bbf7d0;
+}
+
+.app-toast.toast-error {
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+
+@keyframes toastSlideUp {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+
+/* Toast flotante */
+.app-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 84px);
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  background: #2c2c2e;
+  color: #f5f5f5;
+  border: 1px solid #444;
+  border-radius: 999px;
+  padding: 10px 18px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+  z-index: 300;
+  text-align: center;
+  animation: toastSlideUp 0.2s ease;
+}
+
+.app-toast.toast-success {
+  border-color: rgba(74, 222, 128, 0.5);
+  color: #bbf7d0;
+}
+
+.app-toast.toast-error {
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+
+@keyframes toastSlideUp {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
 }
