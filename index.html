@@ -9,10 +9,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Card Flash" />
   <title>Card Flash</title>
-  <link rel="manifest" href="manifest.json?v=7" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=7" />
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=7" />
-  <link rel="stylesheet" href="style.css?v=7" />
+  <link rel="manifest" href="manifest.json?v=8" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=8" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=8" />
+  <link rel="stylesheet" href="style.css?v=8" />
 </head>
 <body>
   <div class="app-container">
@@ -28,7 +28,7 @@
         <span id="offline-badge" class="offline-badge hidden" title="Trabajando sin conexión">Sin red</span>
       </div>
 
-      <!-- Acciones rápidas en estudio (ocultas en lista de mazos) -->
+      <!-- Acciones rápidas en estudio -->
       <div id="study-header-actions" class="study-header-actions hidden">
         <button id="undo-btn" class="icon-btn" type="button" title="Deshacer última respuesta" aria-label="Deshacer" disabled>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
@@ -51,35 +51,48 @@
         </button>
       </div>
 
-      <!-- Menú desplegable de 3 barras horizontales -->
-      <div class="menu-wrapper" id="menu-wrapper">
-        <button id="menu-btn" class="icon-btn" type="button" aria-label="Menú" aria-expanded="false">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-            <line x1="4" y1="6" x2="20" y2="6"></line>
-            <line x1="4" y1="12" x2="20" y2="12"></line>
-            <line x1="4" y1="18" x2="20" y2="18"></line>
+      <!-- Acciones en vista principal -->
+      <div id="home-header-actions" class="home-header-actions">
+        <button id="open-grammar-btn" class="icon-btn" type="button" title="Sección de Gramática" aria-label="Gramática">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
           </svg>
         </button>
 
-        <div id="dropdown-menu" class="dropdown-menu" role="menu">
-          <button id="menu-import-csv" class="dropdown-item" type="button" role="menuitem">
-            <span class="dropdown-icon">📄</span>
-            <span>Importar archivo .CSV</span>
+        <div class="menu-wrapper" id="menu-wrapper">
+          <button id="menu-btn" class="icon-btn" type="button" aria-label="Menú" aria-expanded="false">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <line x1="4" y1="6" x2="20" y2="6"></line>
+              <line x1="4" y1="12" x2="20" y2="12"></line>
+              <line x1="4" y1="18" x2="20" y2="18"></line>
+            </svg>
           </button>
-          <div class="dropdown-divider"></div>
-          <button id="menu-export-json" class="dropdown-item" type="button" role="menuitem">
-            <span class="dropdown-icon">📤</span>
-            <span>Exportar respaldo (.JSON)</span>
-          </button>
-          <button id="menu-import-json" class="dropdown-item" type="button" role="menuitem">
-            <span class="dropdown-icon">📥</span>
-            <span>Restaurar respaldo (.JSON)</span>
-          </button>
-          <div class="dropdown-divider"></div>
-          <button id="menu-storage-info" class="dropdown-item" type="button" role="menuitem">
-            <span class="dropdown-icon">📱</span>
-            <span>Estado offline y datos</span>
-          </button>
+
+          <div id="dropdown-menu" class="dropdown-menu" role="menu">
+            <button id="menu-grammar" class="dropdown-item" type="button" role="menuitem">
+              <span class="dropdown-icon">📖</span>
+              <span>Gramática y apuntes</span>
+            </button>
+            <button id="menu-import-csv" class="dropdown-item" type="button" role="menuitem">
+              <span class="dropdown-icon">📄</span>
+              <span>Importar archivo .CSV</span>
+            </button>
+            <div class="dropdown-divider"></div>
+            <button id="menu-export-json" class="dropdown-item" type="button" role="menuitem">
+              <span class="dropdown-icon">📤</span>
+              <span>Exportar respaldo (.JSON)</span>
+            </button>
+            <button id="menu-import-json" class="dropdown-item" type="button" role="menuitem">
+              <span class="dropdown-icon">📥</span>
+              <span>Restaurar respaldo (.JSON)</span>
+            </button>
+            <div class="dropdown-divider"></div>
+            <button id="menu-storage-info" class="dropdown-item" type="button" role="menuitem">
+              <span class="dropdown-icon">📱</span>
+              <span>Estado offline y datos</span>
+            </button>
+          </div>
         </div>
       </div>
     </header>
@@ -89,7 +102,7 @@
       <div class="list-header">
         <span class="col-deck">Mazo</span>
         <div class="col-stats">
-          <span class="stat-new">Nuev.</span>
+          <span class="stat-new">Nuevas</span>
           <span class="stat-learn">Apr.</span>
           <span class="stat-review">Rep.</span>
           <button type="button" class="info-dot-btn" data-info-key="counters" aria-label="Qué significan los colores">?</button>
@@ -104,15 +117,15 @@
     <main id="study-view" class="main-content hidden">
       <div class="study-top-meta">
         <div class="study-status-bar">
-          <span class="study-stat-item stat-new" title="Tarjetas nuevas">
+          <span class="study-stat-item stat-new">
             <span class="study-stat-label">Nuev.</span>
             <strong id="study-new-count">0</strong>
           </span>
-          <span class="study-stat-item stat-learn" title="En aprendizaje (minutos)">
+          <span class="study-stat-item stat-learn">
             <span class="study-stat-label">Apr.</span>
             <strong id="study-learn-count">0</strong>
           </span>
-          <span class="study-stat-item stat-review" title="Repasos pendientes">
+          <span class="study-stat-item stat-review">
             <span class="study-stat-label">Rep.</span>
             <strong id="study-review-count">0</strong>
           </span>
@@ -126,12 +139,33 @@
       </div>
 
       <div id="flashcard" class="flashcard" role="button" tabindex="0" aria-label="Mostrar respuesta">
-        <div class="card-meta-badges">
-          <span id="card-state-badge" class="card-badge hidden"></span>
-          <span id="card-leech-badge" class="card-badge badge-leech hidden" data-info-key="leech" role="button" tabindex="0">Difícil frecuente</span>
+        <div class="card-top-bar">
+          <div class="card-meta-badges">
+            <span id="card-state-badge" class="card-badge hidden"></span>
+            <span id="card-type-badge" class="card-badge badge-type hidden"></span>
+            <span id="card-leech-badge" class="card-badge badge-leech hidden" data-info-key="leech" role="button" tabindex="0">Difícil frecuente</span>
+          </div>
+          <button id="speak-front-btn" class="speak-btn hidden" type="button" title="Escuchar pronunciación" aria-label="Escuchar pronunciación">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+          </button>
         </div>
+
+        <div id="swipe-hint-left" class="swipe-hint swipe-hint-left hidden">Otra vez</div>
+        <div id="swipe-hint-right" class="swipe-hint swipe-hint-right hidden">Bien</div>
+
         <div class="flashcard-inner">
           <div id="card-front" class="card-front"></div>
+
+          <!-- Modo escribir respuesta -->
+          <div id="type-answer-box" class="type-answer-box hidden">
+            <input type="text" id="type-answer-input" class="input-field" placeholder="Escribe la respuesta..." autocomplete="off" autocorrect="off" autocapitalize="none" />
+          </div>
+          <div id="type-answer-result" class="type-answer-result hidden"></div>
+
           <hr id="card-divider" class="card-divider hidden" />
           <div id="card-back" class="card-back hidden"></div>
         </div>
@@ -153,10 +187,44 @@
       </div>
     </main>
 
+    <!-- Vista: Explorador de tarjetas del mazo -->
+    <main id="browser-view" class="main-content hidden">
+      <div class="browser-toolbar">
+        <input type="search" id="browser-search-input" class="input-field" placeholder="Buscar palabra, significado o ejemplo..." autocomplete="off" />
+        <div class="browser-filters" id="browser-filters">
+          <button type="button" class="filter-chip active" data-filter="all">Todas</button>
+          <button type="button" class="filter-chip" data-filter="new">Nuevas</button>
+          <button type="button" class="filter-chip" data-filter="learning">Aprendiendo</button>
+          <button type="button" class="filter-chip" data-filter="review">Repaso</button>
+          <button type="button" class="filter-chip" data-filter="suspended">Suspendidas</button>
+        </div>
+      </div>
+      <div id="browser-count-label" class="browser-count-label"></div>
+      <div id="browser-list" class="browser-list"></div>
+    </main>
+
+    <!-- Vista: Sección de Gramática -->
+    <main id="grammar-view" class="main-content hidden">
+      <div class="browser-toolbar">
+        <input type="search" id="grammar-search-input" class="input-field" placeholder="Buscar tema o regla gramatical..." autocomplete="off" />
+      </div>
+      <div id="grammar-list" class="grammar-list"></div>
+    </main>
+
     <!-- Barra inferior en vista de mazos -->
     <footer id="decks-footer" class="bottom-bar">
       <button id="new-deck-btn" class="btn btn-secondary" type="button">+ Nuevo Mazo</button>
       <button id="add-word-btn" class="btn btn-primary" type="button">+ Añadir palabra</button>
+    </footer>
+
+    <!-- Barra inferior en explorador de tarjetas -->
+    <footer id="browser-footer" class="bottom-bar hidden">
+      <button id="browser-add-word-btn" class="btn btn-primary full-width" type="button">+ Añadir tarjeta a este mazo</button>
+    </footer>
+
+    <!-- Barra inferior en gramática -->
+    <footer id="grammar-footer" class="bottom-bar hidden">
+      <button id="new-grammar-btn" class="btn btn-primary full-width" type="button">+ Nuevo apunte de gramática</button>
     </footer>
 
     <!-- Barra inferior en vista de estudio -->
@@ -197,15 +265,31 @@
             <select id="word-deck-select" class="input-field"></select>
           </div>
 
-          <label class="field-label" for="word-front-input">Palabra o expresión</label>
+          <div id="word-type-group">
+            <div class="label-with-info">
+              <label class="field-label" for="word-type-select">Tipo de tarjeta</label>
+              <button type="button" class="info-dot-btn" data-info-key="cardType" aria-label="Info sobre tipos de tarjeta">?</button>
+            </div>
+            <select id="word-type-select" class="input-field">
+              <option value="basic">Básica (Frente → Reverso)</option>
+              <option value="reverse">Básica + Inversa (crea ambas direcciones)</option>
+              <option value="typein">Escribir respuesta (corrección exacta)</option>
+              <option value="cloze">Huecos / Cloze ({{c1::palabra}})</option>
+            </select>
+          </div>
+
+          <div class="label-with-action">
+            <label class="field-label" for="word-front-input">Palabra, frase o texto</label>
+            <button id="insert-cloze-btn" class="mini-pill-btn hidden" type="button">Ocultar selección {{c1::...}}</button>
+          </div>
           <input type="text" id="word-front-input" class="input-field" placeholder="Ej. die Voraussetzung, -en" autocomplete="off" autocorrect="off" autocapitalize="none" />
 
           <div id="duplicate-warning" class="warning-box hidden"></div>
 
-          <label class="field-label" for="word-meaning-input">Significado</label>
+          <label class="field-label" for="word-meaning-input">Significado / Respuesta</label>
           <input type="text" id="word-meaning-input" class="input-field" placeholder="Ej. el requisito / la condición" autocomplete="off" />
 
-          <label class="field-label" for="word-example-input">Frase de ejemplo <span class="optional-tag">(opcional)</span></label>
+          <label class="field-label" for="word-example-input">Frase de ejemplo o nota <span class="optional-tag">(opcional)</span></label>
           <textarea id="word-example-input" class="input-field" rows="2" placeholder="Ej. Gute Deutschkenntnisse sind eine Voraussetzung."></textarea>
 
           <div id="word-saved-toast" class="success-box hidden"></div>
@@ -213,6 +297,32 @@
         <div class="modal-actions-stack">
           <button id="save-word-next-btn" class="btn btn-secondary full-width" type="button">Guardar y añadir otra</button>
           <button id="save-word-close-btn" class="btn btn-primary full-width" type="submit">Guardar y cerrar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Nuevo / Editar apunte de gramática -->
+  <div id="grammar-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="grammar-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="grammar-modal-title">Nuevo apunte de gramática</h2>
+        <button class="modal-close" type="button" data-close="grammar-modal" aria-label="Cerrar">×</button>
+      </div>
+      <form id="grammar-form">
+        <div class="modal-body">
+          <label class="field-label" for="grammar-title-input">Título de la regla</label>
+          <input type="text" id="grammar-title-input" class="input-field" placeholder="Ej. Posición del verbo en subordinadas" autocomplete="off" />
+
+          <label class="field-label" for="grammar-category-input">Categoría o nivel</label>
+          <input type="text" id="grammar-category-input" class="input-field" placeholder="Ej. Alemán B1 · Sintaxis" autocomplete="off" />
+
+          <label class="field-label" for="grammar-content-input">Explicación y ejemplos</label>
+          <textarea id="grammar-content-input" class="input-field" rows="6" placeholder="Escribe la regla clara y algunos ejemplos..."></textarea>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-secondary" type="button" data-close="grammar-modal">Cancelar</button>
+          <button class="btn btn-primary" type="submit">Guardar</button>
         </div>
       </form>
     </div>
@@ -238,7 +348,7 @@
     </div>
   </div>
 
-  <!-- Modal: Opciones del mazo (SRS, límites, renombrar) -->
+  <!-- Modal: Opciones del mazo -->
   <div id="deck-settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="deck-settings-title">
     <div class="modal-card">
       <div class="modal-header">
@@ -252,7 +362,7 @@
 
           <div class="label-with-info">
             <label class="field-label" for="settings-algorithm">Algoritmo de repaso</label>
-            <button type="button" class="info-dot-btn" data-info-key="algorithm" aria-label="Info sobre algoritmos">?</button>
+            <button type="button" class="info-dot-btn" data-info-key="algorithm" aria-label="Ayuda sobre algoritmo">?</button>
           </div>
           <select id="settings-algorithm" class="input-field">
             <option value="fsrs">FSRS (Recomendado — menos repasos)</option>
@@ -262,7 +372,7 @@
           <div id="settings-retention-group">
             <div class="label-with-info">
               <label class="field-label" for="settings-retention">Retención objetivo (FSRS)</label>
-              <button type="button" class="info-dot-btn" data-info-key="retention" aria-label="Info sobre retención">?</button>
+              <button type="button" class="info-dot-btn" data-info-key="retention" aria-label="Ayuda sobre retención">?</button>
             </div>
             <select id="settings-retention" class="input-field">
               <option value="0.85">85% (Carga ligera)</option>
@@ -275,13 +385,16 @@
           <div class="form-row-2">
             <div>
               <div class="label-with-info">
-                <label class="field-label" for="settings-new-limit">Nuevas / día</label>
-                <button type="button" class="info-dot-btn" data-info-key="limits" aria-label="Info sobre límites">?</button>
+                <label class="field-label" for="settings-new-limit">Nuevas por día</label>
+                <button type="button" class="info-dot-btn" data-info-key="newLimit" aria-label="Ayuda sobre nuevas por día">?</button>
               </div>
               <input type="number" id="settings-new-limit" class="input-field" min="0" max="999" inputmode="numeric" />
             </div>
             <div>
-              <label class="field-label" for="settings-review-limit">Repasos / día</label>
+              <div class="label-with-info">
+                <label class="field-label" for="settings-review-limit">Repasos por día</label>
+                <button type="button" class="info-dot-btn" data-info-key="reviewLimit" aria-label="Ayuda sobre repasos por día">?</button>
+              </div>
               <input type="number" id="settings-review-limit" class="input-field" min="0" max="9999" inputmode="numeric" />
             </div>
           </div>
@@ -289,25 +402,61 @@
           <div class="form-row-2">
             <div>
               <div class="label-with-info">
-                <label class="field-label" for="settings-learning-steps">Pasos aprend. (min)</label>
-                <button type="button" class="info-dot-btn" data-info-key="steps" aria-label="Info sobre pasos en minutos">?</button>
+                <label class="field-label" for="settings-learning-steps">Minutos tarjetas nuevas</label>
+                <button type="button" class="info-dot-btn" data-info-key="learningSteps" aria-label="Ayuda sobre minutos en tarjetas nuevas">?</button>
               </div>
               <input type="text" id="settings-learning-steps" class="input-field" placeholder="1, 10" autocomplete="off" />
             </div>
             <div>
-              <label class="field-label" for="settings-relearning-steps">Pasos fallo (min)</label>
+              <div class="label-with-info">
+                <label class="field-label" for="settings-relearning-steps">Minutos tras fallar</label>
+                <button type="button" class="info-dot-btn" data-info-key="relearningSteps" aria-label="Ayuda sobre minutos tras fallar">?</button>
+              </div>
               <input type="text" id="settings-relearning-steps" class="input-field" placeholder="10" autocomplete="off" />
             </div>
           </div>
 
           <div class="label-with-info">
             <label class="field-label" for="settings-new-order">Orden de tarjetas nuevas</label>
-            <button type="button" class="info-dot-btn" data-info-key="newOrder" aria-label="Info sobre orden de tarjetas">?</button>
+            <button type="button" class="info-dot-btn" data-info-key="newOrder" aria-label="Ayuda sobre orden de tarjetas">?</button>
           </div>
           <select id="settings-new-order" class="input-field">
-            <option value="random">Aleatorio (evita orden predecible)</option>
+            <option value="random">Aleatorio (mezcla las palabras)</option>
             <option value="sequential">En orden de creación</option>
           </select>
+
+          <div class="form-row-2">
+            <div>
+              <div class="label-with-info">
+                <label class="field-label" for="settings-tts-lang">Voz sin conexión</label>
+                <button type="button" class="info-dot-btn" data-info-key="tts" aria-label="Ayuda sobre voz">?</button>
+              </div>
+              <select id="settings-tts-lang" class="input-field">
+                <option value="">Desactivada</option>
+                <option value="de-DE">Alemán (de-DE)</option>
+                <option value="en-US">Inglés (en-US)</option>
+                <option value="fr-FR">Francés (fr-FR)</option>
+                <option value="it-IT">Italiano (it-IT)</option>
+                <option value="pt-PT">Portugués (pt-PT)</option>
+                <option value="es-ES">Español (es-ES)</option>
+              </select>
+            </div>
+            <div>
+              <div class="label-with-info">
+                <label class="field-label" for="settings-gender-colors">Colores de género</label>
+                <button type="button" class="info-dot-btn" data-info-key="genderColors" aria-label="Ayuda sobre colores de género">?</button>
+              </div>
+              <select id="settings-gender-colors" class="input-field">
+                <option value="off">Desactivado</option>
+                <option value="on">Activado (der/die/das)</option>
+              </select>
+            </div>
+          </div>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="settings-tts-auto" />
+            <span>Leer automáticamente al mostrar tarjeta</span>
+          </label>
 
           <div id="settings-hidden-cards-box" class="info-row hidden">
             <span id="settings-hidden-cards-text" class="helper-text"></span>
@@ -353,6 +502,7 @@
         <label class="field-label" for="csv-file-input">Selecciona el archivo .CSV</label>
         <input type="file" id="csv-file-input" accept=".csv,text/csv,.tsv,.txt" class="file-input" />
         <p class="helper-text">Columnas: <strong>Palabra, Significado</strong> y opcionalmente una 3.ª columna con <strong>Ejemplo</strong>. Se omitirán duplicados en ese mazo.</p>
+        <div id="csv-preview-box" class="csv-preview-box hidden"></div>
       </div>
       <div class="modal-actions">
         <button class="btn btn-secondary" type="button" data-close="import-csv-modal">Cancelar</button>
@@ -381,6 +531,6 @@
   <!-- Input oculto para restaurar respaldo JSON -->
   <input type="file" id="json-file-input" accept=".json,application/json" class="hidden" />
 
-  <script src="app.js?v=7"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

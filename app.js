@@ -21,15 +21,59 @@ const DEFAULT_DECK_SETTINGS = {
   newPerDay: 20,
   reviewsPerDay: 150,
   newOrder: "random",
-  leechThreshold: 6
+  leechThreshold: 6,
+  ttsLang: "",
+  ttsAuto: false,
+  genderColors: false
 };
 
+const DEFAULT_GRAMMAR_NOTES = [
+  {
+    id: "gram_articulos_de",
+    title: "Géneros en alemán: der, die, das",
+    category: "Alemán · Artículos",
+    content:
+      "• Masculino (der): días, meses, estaciones, profesiones en -er (der Lehrer), terminaciones -ling, -ig, -ismus.\n" +
+      "• Femenino (die): mayoría en -e (die Lampe), -ung, -heit, -keit, -schaft, -tion, -tät y todos los plurales (die Bücher).\n" +
+      "• Neutro (das): infinitivos sustantivados (das Essen), diminutivos -chen/-lein (das Mädchen), -ment, -um."
+  },
+  {
+    id: "gram_casos_de",
+    title: "Los 4 casos: Nominativo, Acusativo, Dativo, Genitivo",
+    category: "Alemán · Casos",
+    content:
+      "• Nominativo (¿quién?): der / die / das / die (pl.) — Sujeto de la oración.\n" +
+      "• Acusativo (¿qué/a quién?): den / die / das / die — Objeto directo (solo cambia der → den).\n" +
+      "• Dativo (¿a quién/dónde?): dem / der / dem / den (+n en sustantivo) — Objeto indirecto.\n" +
+      "• Genitivo (¿de quién?): des (+s) / der / des (+s) / der — Posesión."
+  },
+  {
+    id: "gram_preposiciones_de",
+    title: "Preposiciones frecuentes (Acusativo vs Dativo)",
+    category: "Alemán · Preposiciones",
+    content:
+      "• Siempre Acusativo: durch, für, gegen, ohne, um.\n" +
+      "• Siempre Dativo: aus, außer, bei, mit, nach, seit, von, zu.\n" +
+      "• Mixtas (Wechselpräpositionen): an, auf, hinter, in, neben, über, unter, vor, zwischen → Acusativo si hay movimiento/dirección (wohin?), Dativo si es posición fija (wo?)."
+  },
+  {
+    id: "gram_verbo_de",
+    title: "Orden del verbo: Posición 2 y subordinadas",
+    category: "Alemán · Sintaxis",
+    content:
+      "• Oración principal: el verbo conjugado va siempre en 2.ª posición (Heute lerne ich Deutsch).\n" +
+      "• Con modal o Perfekt: verbo conjugado en 2.ª posición y el infinitivo/participio al final (Ich muss heute Deutsch lernen).\n" +
+      "• Subordinada (weil, dass, wenn, obwohl): el verbo conjugado salta al final de la frase (..., weil ich Deutsch lerne)."
+  }
+];
+
 let db = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   meta: { createdAt: Date.now(), lastBackupAt: null },
   decks: {},
   deckSettings: {},
-  dailyStats: {}
+  dailyStats: {},
+  grammar: []
 };
 
 let storageBackend = "indexeddb";
@@ -38,6 +82,7 @@ let saveQueue = Promise.resolve();
 let toastTimer = null;
 let activeDialogResolver = null;
 
+let activeView = "decks"; // "decks" | "study" | "browser" | "grammar"
 let currentDeckName = null;
 let studySession = null;
 let currentCard = null;
@@ -47,6 +92,9 @@ let waitingTimerId = null;
 let deckToDelete = null;
 let editingCardRef = null;
 let settingsDeckName = null;
+let browserDeckName = null;
+let browserFilter = "all";
+let editingGrammarId = null;
 
 function on(id, event, handler) {
   const el = document.getElementById(id);
@@ -166,6 +214,79 @@ function parseStepsInput(raw, fallback) {
   return nums.length > 0 ? nums : [...fallback];
 }
 
+function isGermanDeckName(deckName) {
+  return /alem|deutsch|german/i.test(String(deckName || ""));
+}
+
+/* ---------------- Colores de género, Cloze, Type-in y TTS ---------------- */
+
+function applyGenderColorsHTML(escapedText, enabled) {
+  if (!enabled) return escapedText;
+  return escapedText.replace(/^(\s*)(der|die|das)\b/i, (full, space, art) => {
+    const lower = art.toLowerCase();
+    const cls = lower === "der" ? "gender-m" : lower === "die" ? "gender-f" : "gender-n";
+    return `${space}<span class="${cls}">${art}</span>`;
+  });
+}
+
+function formatFrontHTML(card, settings, revealed) {
+  const raw = String(card.front || "");
+  if (card.cardType === "cloze") {
+    const parts = raw.split(/(\{\{c\d+::.*?\}\})/gi);
+    return parts
+      .map((part) => {
+        const m = part.match(/^\{\{c\d+::(.*?)\}\}$/i);
+        if (!m) return applyGenderColorsHTML(escapeHTML(part), settings.genderColors);
+        if (!revealed) return `<span class="cloze-blank">[...]</span>`;
+        return `<span class="cloze-reveal">${escapeHTML(m[1])}</span>`;
+      })
+      .join("");
+  }
+  return applyGenderColorsHTML(escapeHTML(raw), settings.genderColors);
+}
+
+function renderTypeAnswerDiff(typedRaw, expectedRaw) {
+  const typed = String(typedRaw || "").trim();
+  const expected = String(expectedRaw || "").trim();
+  if (!typed) {
+    return `<span class="diff-miss">${escapeHTML(expected)}</span>`;
+  }
+  const maxLen = Math.max(typed.length, expected.length);
+  let html = "";
+  for (let i = 0; i < maxLen; i++) {
+    const tc = typed[i];
+    const ec = expected[i];
+    if (tc === ec) {
+      html += `<span class="diff-ok">${escapeHTML(ec)}</span>`;
+    } else if (tc !== undefined && ec !== undefined) {
+      html += `<span class="diff-bad">${escapeHTML(tc)}</span><span class="diff-miss">${escapeHTML(ec)}</span>`;
+    } else if (ec !== undefined) {
+      html += `<span class="diff-miss">${escapeHTML(ec)}</span>`;
+    } else {
+      html += `<span class="diff-bad">${escapeHTML(tc)}</span>`;
+    }
+  }
+  return html;
+}
+
+function speakText(text, lang) {
+  if (!("speechSynthesis" in window) || !lang) return;
+  try {
+    const clean = String(text || "")
+      .replace(/\{\{c\d+::(.*?)\}\}/gi, "$1")
+      .replace(/,\s*-[a-zäöüß]+/gi, "")
+      .trim();
+    if (!clean) return;
+    window.speechSynthesis.cancel();
+    const utt = new SpeechSynthesisUtterance(clean);
+    utt.lang = lang;
+    utt.rate = 0.95;
+    window.speechSynthesis.speak(utt);
+  } catch {
+    // Ignorar si el navegador bloquea síntesis
+  }
+}
+
 /* ---------------- Persistencia IndexedDB + migración ---------------- */
 
 function withTimeout(promise, ms, label = "Operación") {
@@ -226,8 +347,9 @@ async function idbSet(key, value) {
   return withTimeout(setPromise, 1500, "idbSet");
 }
 
-function normalizeDeckSettings(raw) {
+function normalizeDeckSettings(raw, deckName = "") {
   const s = raw && typeof raw === "object" ? raw : {};
+  const autoGerman = isGermanDeckName(deckName);
   return {
     algorithm: s.algorithm === "sm2" ? "sm2" : "fsrs",
     desiredRetention: clamp(Number(s.desiredRetention) || 0.90, 0.80, 0.97),
@@ -240,7 +362,10 @@ function normalizeDeckSettings(raw) {
     newPerDay: Number.isFinite(Number(s.newPerDay)) ? clamp(Number(s.newPerDay), 0, 999) : 20,
     reviewsPerDay: Number.isFinite(Number(s.reviewsPerDay)) ? clamp(Number(s.reviewsPerDay), 0, 9999) : 150,
     newOrder: s.newOrder === "sequential" ? "sequential" : "random",
-    leechThreshold: Number.isFinite(Number(s.leechThreshold)) ? clamp(Number(s.leechThreshold), 2, 50) : 6
+    leechThreshold: Number.isFinite(Number(s.leechThreshold)) ? clamp(Number(s.leechThreshold), 2, 50) : 6,
+    ttsLang: typeof s.ttsLang === "string" ? s.ttsLang : (autoGerman ? "de-DE" : ""),
+    ttsAuto: typeof s.ttsAuto === "boolean" ? s.ttsAuto : false,
+    genderColors: typeof s.genderColors === "boolean" ? s.genderColors : autoGerman
   };
 }
 
@@ -262,6 +387,11 @@ function normalizeCard(card, fallbackIdx = 0) {
     else state = "review";
   }
 
+  let cardType = card.cardType;
+  if (!["basic", "typein", "cloze"].includes(cardType)) {
+    cardType = /\{\{c\d+::.*?\}\}/i.test(front) ? "cloze" : "basic";
+  }
+
   const stability = Number.isFinite(Number(card.stability)) && Number(card.stability) > 0
     ? Number(card.stability)
     : (state === "review" ? Math.max(1, interval) : 0);
@@ -274,6 +404,7 @@ function normalizeCard(card, fallbackIdx = 0) {
 
   return {
     id: String(card.id || `card_${Date.now()}_${fallbackIdx}_${Math.random().toString(36).slice(2, 6)}`),
+    cardType,
     front,
     back,
     meaning: extracted.meaning,
@@ -306,7 +437,10 @@ function normalizeDatabase(raw) {
     const cleanName = String(deckName || "").trim();
     if (!cleanName || !Array.isArray(cards)) continue;
     cleanDecks[cleanName] = cards.map((c, idx) => normalizeCard(c, idx)).filter(Boolean);
-    cleanSettings[cleanName] = normalizeDeckSettings(raw.deckSettings?.[cleanName] || raw.deckSettings?.[deckName]);
+    cleanSettings[cleanName] = normalizeDeckSettings(
+      raw.deckSettings?.[cleanName] || raw.deckSettings?.[deckName],
+      cleanName
+    );
   }
 
   const cleanDailyStats = {};
@@ -319,22 +453,35 @@ function normalizeDatabase(raw) {
     }
   }
 
+  let cleanGrammar = DEFAULT_GRAMMAR_NOTES.map((g) => ({ ...g }));
+  if (Array.isArray(raw.grammar)) {
+    cleanGrammar = raw.grammar
+      .filter((g) => g && typeof g === "object" && String(g.title || "").trim())
+      .map((g, idx) => ({
+        id: String(g.id || `gram_${Date.now()}_${idx}`),
+        title: String(g.title).trim(),
+        category: String(g.category || "General").trim(),
+        content: String(g.content || "").trim()
+      }));
+  }
+
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     meta: {
       createdAt: raw.meta?.createdAt || Date.now(),
       lastBackupAt: raw.meta?.lastBackupAt || null
     },
     decks: cleanDecks,
     deckSettings: cleanSettings,
-    dailyStats: cleanDailyStats
+    dailyStats: cleanDailyStats,
+    grammar: cleanGrammar
   };
 }
 
 function getDeckSettings(deckName) {
   if (!db.deckSettings) db.deckSettings = {};
   if (!db.deckSettings[deckName]) {
-    db.deckSettings[deckName] = normalizeDeckSettings();
+    db.deckSettings[deckName] = normalizeDeckSettings({}, deckName);
   }
   return db.deckSettings[deckName];
 }
@@ -518,7 +665,6 @@ function computeNextSchedule(card, rate, settings, now = Date.now()) {
     due: now
   };
 
-  // 1) Tarjetas Nuevas o en Aprendizaje inicial
   if (next.state === "new" || next.state === "learning") {
     const steps = s.learningSteps;
     const stepIdx = next.state === "new" ? 0 : clamp(next.stepIndex, 0, steps.length - 1);
@@ -560,7 +706,6 @@ function computeNextSchedule(card, rate, settings, now = Date.now()) {
         next.due = now + mins * MIN_MS;
         return { next, label: formatDuration(mins * MIN_MS) };
       }
-      // Graduación a Repaso
       next.state = "review";
       next.stepIndex = 0;
       if (isFSRS) {
@@ -577,7 +722,6 @@ function computeNextSchedule(card, rate, settings, now = Date.now()) {
       return { next, label: formatDuration(next.interval * DAY_MS) };
     }
 
-    // Easy: graduación inmediata
     next.state = "review";
     next.stepIndex = 0;
     if (isFSRS) {
@@ -593,7 +737,6 @@ function computeNextSchedule(card, rate, settings, now = Date.now()) {
     return { next, label: formatDuration(next.interval * DAY_MS) };
   }
 
-  // 2) Tarjetas en Reaprendizaje tras un fallo
   if (next.state === "relearning") {
     const steps = s.relearningSteps;
     const stepIdx = clamp(next.stepIndex, 0, steps.length - 1);
@@ -634,7 +777,6 @@ function computeNextSchedule(card, rate, settings, now = Date.now()) {
       return { next, label: formatDuration(next.interval * DAY_MS) };
     }
 
-    // Easy desde reaprendizaje
     next.state = "review";
     next.stepIndex = 0;
     const baseGood = isFSRS
@@ -646,7 +788,6 @@ function computeNextSchedule(card, rate, settings, now = Date.now()) {
     return { next, label: formatDuration(next.interval * DAY_MS) };
   }
 
-  // 3) Tarjetas en Repaso maduro/joven
   const curIvl = Math.max(1, card.interval || 1);
   if (rate === "again") {
     next.lapses += 1;
@@ -709,6 +850,34 @@ function computeNextSchedule(card, rate, settings, now = Date.now()) {
   next.due = now + next.interval * DAY_MS;
   return { next, label: formatDuration(next.interval * DAY_MS) };
 }
+
+/* ---------------- Navegación entre vistas ---------------- */
+
+function switchView(viewName, title = "Card Flash") {
+  activeView = viewName;
+  clearWaitingTimer();
+
+  const views = ["decks-view", "study-view", "browser-view", "grammar-view"];
+  const footers = ["decks-footer", "study-footer", "browser-footer", "grammar-footer"];
+  views.forEach((id) => document.getElementById(id)?.classList.add("hidden"));
+  footers.forEach((id) => document.getElementById(id)?.classList.add("hidden"));
+
+  document.getElementById(`${viewName}-view`)?.classList.remove("hidden");
+  document.getElementById(`${viewName}-footer`)?.classList.remove("hidden");
+
+  document.getElementById("header-title").textContent = title;
+  document.getElementById("back-btn").classList.toggle("hidden", viewName === "decks");
+  document.getElementById("home-header-actions").classList.toggle("hidden", viewName !== "decks");
+  document.getElementById("study-header-actions").classList.toggle("hidden", viewName !== "study");
+}
+
+on("back-btn", "click", () => {
+  if (activeView === "study") exitStudy();
+  else {
+    switchView("decks", "Card Flash");
+    renderDecks();
+  }
+});
 
 /* ---------------- Notificaciones Toast y Diálogos in-app ---------------- */
 
@@ -879,14 +1048,24 @@ function renderDecks() {
         <span class="deck-count ${learnCount > 0 ? "has-learn" : ""}">${learnCount}</span>
         <span class="deck-count ${reviewCount > 0 ? "has-review" : ""}">${reviewCount}</span>
         <div class="deck-actions-inline">
+          <button type="button" class="deck-icon-action browse-deck-btn" title="Ver tarjetas del mazo" aria-label="Ver tarjetas de ${escapeHTML(name)}">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="8" y1="6" x2="21" y2="6"></line>
+              <line x1="8" y1="12" x2="21" y2="12"></line>
+              <line x1="8" y1="18" x2="21" y2="18"></line>
+              <line x1="3" y1="6" x2="3.01" y2="6"></line>
+              <line x1="3" y1="12" x2="3.01" y2="12"></line>
+              <line x1="3" y1="18" x2="3.01" y2="18"></line>
+            </svg>
+          </button>
           <button type="button" class="deck-icon-action settings-deck-btn" title="Opciones del mazo" aria-label="Opciones de ${escapeHTML(name)}">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3"></circle>
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1 1.44 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
             </svg>
           </button>
           <button type="button" class="deck-icon-action delete-deck-btn" title="Eliminar mazo" aria-label="Eliminar ${escapeHTML(name)}">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="3 6 5 6 21 6"></polyline>
               <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
               <path d="M10 11v6"></path>
@@ -898,6 +1077,10 @@ function renderDecks() {
       </div>`;
 
     cardEl.addEventListener("click", () => startStudy(name, false));
+    cardEl.querySelector(".browse-deck-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openCardBrowser(name);
+    });
     cardEl.querySelector(".settings-deck-btn")?.addEventListener("click", (e) => {
       e.stopPropagation();
       openDeckSettingsModal(name);
@@ -1010,6 +1193,9 @@ function openDeckSettingsModal(deckName) {
   document.getElementById("settings-learning-steps").value = s.learningSteps.join(", ");
   document.getElementById("settings-relearning-steps").value = s.relearningSteps.join(", ");
   document.getElementById("settings-new-order").value = s.newOrder;
+  document.getElementById("settings-tts-lang").value = s.ttsLang || "";
+  document.getElementById("settings-gender-colors").value = s.genderColors ? "on" : "off";
+  document.getElementById("settings-tts-auto").checked = Boolean(s.ttsAuto);
 
   const hiddenBox = document.getElementById("settings-hidden-cards-box");
   const hiddenText = document.getElementById("settings-hidden-cards-text");
@@ -1067,8 +1253,11 @@ on("deck-settings-form", "submit", async (e) => {
     reviewsPerDay: Number(document.getElementById("settings-review-limit").value),
     learningSteps: parseStepsInput(document.getElementById("settings-learning-steps").value, [1, 10]),
     relearningSteps: parseStepsInput(document.getElementById("settings-relearning-steps").value, [10]),
-    newOrder: document.getElementById("settings-new-order").value
-  });
+    newOrder: document.getElementById("settings-new-order").value,
+    ttsLang: document.getElementById("settings-tts-lang").value,
+    ttsAuto: document.getElementById("settings-tts-auto").checked,
+    genderColors: document.getElementById("settings-gender-colors").value === "on"
+  }, newName);
 
   if (newName !== settingsDeckName) {
     const newDecks = {};
@@ -1092,6 +1281,7 @@ on("deck-settings-form", "submit", async (e) => {
       }
     }
     if (currentDeckName === settingsDeckName) currentDeckName = newName;
+    if (browserDeckName === settingsDeckName) browserDeckName = newName;
   } else {
     db.deckSettings[settingsDeckName] = nextSettings;
   }
@@ -1122,7 +1312,7 @@ on("new-deck-form", "submit", async (e) => {
     return;
   }
   db.decks[name] = [];
-  db.deckSettings[name] = normalizeDeckSettings();
+  db.deckSettings[name] = normalizeDeckSettings({}, name);
   saveDatabase();
   renderDecks();
   closeModal("new-deck-modal");
@@ -1151,7 +1341,48 @@ on("confirm-delete-deck-btn", "click", () => {
   showToast(`Mazo "${deletedName}" eliminado`);
 });
 
-/* ---------------- Añadir y editar palabra ---------------- */
+/* ---------------- Añadir y editar palabra (Básica, Inversa, Type-in, Cloze) ---------------- */
+
+function syncWordTypeUI() {
+  const type = document.getElementById("word-type-select")?.value || "basic";
+  const clozeBtn = document.getElementById("insert-cloze-btn");
+  const frontInput = document.getElementById("word-front-input");
+  const meaningInput = document.getElementById("word-meaning-input");
+  if (clozeBtn) clozeBtn.classList.toggle("hidden", type !== "cloze");
+  if (frontInput) {
+    frontInput.placeholder =
+      type === "cloze"
+        ? "Ej. Ich gehe {{c1::morgen}} ins Kino."
+        : type === "typein"
+          ? "Ej. la mesa (pregunta)"
+          : "Ej. die Voraussetzung, -en";
+  }
+  if (meaningInput) {
+    meaningInput.placeholder =
+      type === "typein"
+        ? "Ej. der Tisch (texto exacto a escribir)"
+        : type === "cloze"
+          ? "Ej. mañana (traducción o pista)"
+          : "Ej. el requisito / la condición";
+  }
+}
+
+on("word-type-select", "change", syncWordTypeUI);
+
+on("insert-cloze-btn", "click", () => {
+  const input = document.getElementById("word-front-input");
+  if (!input) return;
+  const start = input.selectionStart ?? 0;
+  const end = input.selectionEnd ?? 0;
+  const val = input.value;
+  if (end > start) {
+    const selected = val.slice(start, end);
+    input.value = `${val.slice(0, start)}{{c1::${selected}}}${val.slice(end)}`;
+  } else {
+    input.value = `${val}${val ? " " : ""}{{c1::palabra}}`;
+  }
+  input.focus();
+});
 
 function checkDuplicateWord() {
   const deckName = editingCardRef ? editingCardRef.deckName : document.getElementById("word-deck-select")?.value;
@@ -1186,51 +1417,70 @@ on("word-deck-select", "change", () => {
   checkDuplicateWord();
 });
 
-on("add-word-btn", "click", async () => {
-  if (Object.keys(db.decks).length === 0) {
-    await showAlert("Primero crea un mazo pulsando '+ Nuevo Mazo'.", "Sin mazos");
-    return;
-  }
+function openAddWordModal(preferredDeck = null) {
   editingCardRef = null;
   document.getElementById("add-word-title").textContent = "Añadir palabra";
   document.getElementById("word-deck-group").classList.remove("hidden");
   document.getElementById("save-word-next-btn").classList.remove("hidden");
-  populateDeckSelect("word-deck-select", currentDeckName);
+  populateDeckSelect("word-deck-select", preferredDeck || currentDeckName || browserDeckName);
+  document.getElementById("word-type-select").value = "basic";
   document.getElementById("word-front-input").value = "";
   document.getElementById("word-meaning-input").value = "";
   document.getElementById("word-example-input").value = "";
   document.getElementById("duplicate-warning")?.classList.add("hidden");
   document.getElementById("word-saved-toast")?.classList.add("hidden");
-  openModal("add-word-modal");
-  setTimeout(() => document.getElementById("word-front-input")?.focus(), 60);
-});
-
-function openEditCurrentCardModal() {
-  if (!currentCard || !currentDeckName) return;
-  editingCardRef = { deckName: currentDeckName, card: currentCard };
-  const { meaning, example } = extractMeaningAndExample(currentCard);
-  document.getElementById("add-word-title").textContent = "Editar tarjeta";
-  document.getElementById("word-deck-group").classList.add("hidden");
-  document.getElementById("save-word-next-btn").classList.add("hidden");
-  document.getElementById("word-front-input").value = currentCard.front;
-  document.getElementById("word-meaning-input").value = meaning;
-  document.getElementById("word-example-input").value = example;
-  document.getElementById("duplicate-warning")?.classList.add("hidden");
-  document.getElementById("word-saved-toast")?.classList.add("hidden");
+  syncWordTypeUI();
   openModal("add-word-modal");
   setTimeout(() => document.getElementById("word-front-input")?.focus(), 60);
 }
 
-on("edit-card-btn", "click", openEditCurrentCardModal);
+on("add-word-btn", "click", async () => {
+  if (Object.keys(db.decks).length === 0) {
+    await showAlert("Primero crea un mazo pulsando '+ Nuevo Mazo'.", "Sin mazos");
+    return;
+  }
+  openAddWordModal();
+});
+
+on("browser-add-word-btn", "click", () => {
+  openAddWordModal(browserDeckName);
+});
+
+function openEditCardModal(deckName, card) {
+  editingCardRef = { deckName, card };
+  const { meaning, example } = extractMeaningAndExample(card);
+  document.getElementById("add-word-title").textContent = "Editar tarjeta";
+  document.getElementById("word-deck-group").classList.add("hidden");
+  document.getElementById("save-word-next-btn").classList.add("hidden");
+  document.getElementById("word-type-select").value = card.cardType || "basic";
+  document.getElementById("word-front-input").value = card.front;
+  document.getElementById("word-meaning-input").value = meaning;
+  document.getElementById("word-example-input").value = example;
+  document.getElementById("duplicate-warning")?.classList.add("hidden");
+  document.getElementById("word-saved-toast")?.classList.add("hidden");
+  syncWordTypeUI();
+  openModal("add-word-modal");
+  setTimeout(() => document.getElementById("word-front-input")?.focus(), 60);
+}
+
+on("edit-card-btn", "click", () => {
+  if (currentCard && currentDeckName) openEditCardModal(currentDeckName, currentCard);
+});
 
 async function handleSaveWord(keepOpen) {
   const deckName = editingCardRef ? editingCardRef.deckName : document.getElementById("word-deck-select").value;
+  const selectedType = document.getElementById("word-type-select").value;
   const front = document.getElementById("word-front-input").value.trim();
   const meaning = document.getElementById("word-meaning-input").value.trim();
   const example = document.getElementById("word-example-input").value.trim();
 
   if (!deckName || !front || !meaning) {
     await showAlert("Escribe al menos la palabra y su significado.", "Campos obligatorios");
+    return;
+  }
+
+  if (selectedType === "cloze" && !/\{\{c\d+::.*?\}\}/i.test(front)) {
+    await showAlert("Para tarjetas de huecos, marca al menos una palabra con {{c1::palabra}}.", "Falta hueco");
     return;
   }
 
@@ -1246,6 +1496,7 @@ async function handleSaveWord(keepOpen) {
 
   if (editingCardRef) {
     const card = editingCardRef.card;
+    card.cardType = selectedType === "reverse" ? "basic" : selectedType;
     card.front = front;
     card.meaning = meaning;
     card.example = example;
@@ -1253,30 +1504,44 @@ async function handleSaveWord(keepOpen) {
     editingCardRef = null;
     saveDatabase();
     closeModal("add-word-modal");
-    renderCurrentCardText();
+    if (activeView === "study") renderCurrentCardText();
+    if (activeView === "browser") renderCardBrowser();
     showToast("Tarjeta actualizada", "success");
     return;
   }
 
+  const cardType = selectedType === "reverse" ? "basic" : selectedType;
   db.decks[deckName].push(
     normalizeCard({
       id: `card_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      cardType,
       front,
       back: buildBackHTML(meaning, example),
       meaning,
       example,
       state: "new",
-      stepIndex: 0,
-      reps: 0,
-      lapses: 0,
-      interval: 0,
-      ease: 2.5,
       due: Date.now()
     })
   );
 
+  if (selectedType === "reverse") {
+    db.decks[deckName].push(
+      normalizeCard({
+        id: `card_rev_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        cardType: "basic",
+        front: meaning,
+        back: buildBackHTML(front, example),
+        meaning: front,
+        example,
+        state: "new",
+        due: Date.now()
+      })
+    );
+  }
+
   saveDatabase();
   renderDecks();
+  if (activeView === "browser") renderCardBrowser();
 
   if (keepOpen) {
     document.getElementById("word-front-input").value = "";
@@ -1285,13 +1550,15 @@ async function handleSaveWord(keepOpen) {
     document.getElementById("duplicate-warning")?.classList.add("hidden");
     const toast = document.getElementById("word-saved-toast");
     if (toast) {
-      toast.textContent = `✓ "${front}" guardada en ${deckName}`;
+      toast.textContent = selectedType === "reverse"
+        ? `✓ "${front}" (ambas direcciones) guardada en ${deckName}`
+        : `✓ "${front}" guardada en ${deckName}`;
       toast.classList.remove("hidden");
     }
     document.getElementById("word-front-input")?.focus();
   } else {
     closeModal("add-word-modal");
-    showToast("Tarjeta guardada", "success");
+    showToast(selectedType === "reverse" ? "2 tarjetas (directa e inversa) guardadas" : "Tarjeta guardada", "success");
   }
 }
 
@@ -1301,18 +1568,233 @@ on("add-word-form", "submit", (e) => {
   handleSaveWord(false);
 });
 
-/* ---------------- Importar CSV y respaldos JSON ---------------- */
+/* ---------------- Explorador de tarjetas ---------------- */
+
+function openCardBrowser(deckName) {
+  browserDeckName = deckName;
+  browserFilter = "all";
+  document.getElementById("browser-search-input").value = "";
+  document.querySelectorAll("#browser-filters .filter-chip").forEach((chip) => {
+    chip.classList.toggle("active", chip.getAttribute("data-filter") === "all");
+  });
+  switchView("browser", `${deckName} · Tarjetas`);
+  renderCardBrowser();
+}
+
+on("browser-search-input", "input", renderCardBrowser);
+document.querySelectorAll("#browser-filters .filter-chip").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    browserFilter = chip.getAttribute("data-filter") || "all";
+    document.querySelectorAll("#browser-filters .filter-chip").forEach((c) => c.classList.remove("active"));
+    chip.classList.add("active");
+    renderCardBrowser();
+  });
+});
+
+function renderCardBrowser() {
+  const listEl = document.getElementById("browser-list");
+  const countEl = document.getElementById("browser-count-label");
+  if (!listEl || !browserDeckName) return;
+
+  const query = normalizeWord(document.getElementById("browser-search-input")?.value);
+  const allCards = db.decks[browserDeckName] || [];
+  const settings = getDeckSettings(browserDeckName);
+
+  const filtered = allCards.filter((c) => {
+    if (browserFilter === "new" && c.state !== "new") return false;
+    if (browserFilter === "learning" && c.state !== "learning" && c.state !== "relearning") return false;
+    if (browserFilter === "review" && c.state !== "review") return false;
+    if (browserFilter === "suspended" && !c.suspended) return false;
+
+    if (!query) return true;
+    const hay = `${c.front} ${c.meaning || ""} ${c.example || ""} ${stripHTML(c.back)}`.toLowerCase();
+    return hay.includes(query);
+  });
+
+  if (countEl) {
+    countEl.textContent = `Mostrando ${filtered.length} de ${allCards.length} tarjetas`;
+  }
+
+  listEl.innerHTML = "";
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div class="empty-state">No hay tarjetas que coincidan con este filtro.</div>`;
+    return;
+  }
+
+  filtered.forEach((card) => {
+    const item = document.createElement("div");
+    item.className = "browser-item";
+    const stateLabel = card.suspended
+      ? "Suspendida"
+      : card.state === "new"
+        ? "Nueva"
+        : card.state === "review"
+          ? `Repaso · ${card.interval}d`
+          : "Aprendiendo";
+    const badgeCls = card.suspended
+      ? "badge-leech"
+      : card.state === "new"
+        ? "badge-new"
+        : card.state === "review"
+          ? "badge-review"
+          : "badge-learn";
+
+    item.innerHTML = `
+      <div class="browser-item-text">
+        <div class="browser-item-front">${applyGenderColorsHTML(escapeHTML(card.front), settings.genderColors)}</div>
+        <div class="browser-item-back">${escapeHTML(card.meaning || stripHTML(card.back))}</div>
+        <div class="browser-item-meta">
+          <span class="card-badge ${badgeCls}">${stateLabel}</span>
+          ${card.cardType !== "basic" ? `<span class="card-badge badge-type">${card.cardType === "cloze" ? "Huecos" : "Escribir"}</span>` : ""}
+        </div>
+      </div>
+      <div class="browser-item-actions">
+        <button type="button" class="deck-icon-action browser-edit-btn" title="Editar" aria-label="Editar">✏️</button>
+        <button type="button" class="deck-icon-action browser-suspend-btn" title="${card.suspended ? "Reactivar" : "Suspender"}" aria-label="Suspender">${card.suspended ? "▶️" : "⏸️"}</button>
+        <button type="button" class="deck-icon-action delete-deck-btn browser-del-btn" title="Eliminar" aria-label="Eliminar">🗑️</button>
+      </div>`;
+
+    item.querySelector(".browser-edit-btn")?.addEventListener("click", () => {
+      openEditCardModal(browserDeckName, card);
+    });
+    item.querySelector(".browser-suspend-btn")?.addEventListener("click", () => {
+      card.suspended = !card.suspended;
+      saveDatabase();
+      renderCardBrowser();
+      showToast(card.suspended ? "Tarjeta suspendida" : "Tarjeta reactivada");
+    });
+    item.querySelector(".browser-del-btn")?.addEventListener("click", async () => {
+      const ok = await showConfirm(`¿Eliminar "${card.front}"?`, "Eliminar tarjeta", "Eliminar", true);
+      if (!ok) return;
+      db.decks[browserDeckName] = db.decks[browserDeckName].filter((c) => c.id !== card.id);
+      saveDatabase();
+      renderCardBrowser();
+      showToast("Tarjeta eliminada");
+    });
+
+    listEl.appendChild(item);
+  });
+}
+
+/* ---------------- Sección de Gramática ---------------- */
+
+function openGrammarView() {
+  document.getElementById("grammar-search-input").value = "";
+  switchView("grammar", "Gramática");
+  renderGrammarList();
+}
+
+on("open-grammar-btn", "click", openGrammarView);
+on("menu-grammar", "click", () => {
+  toggleDropdown(false);
+  openGrammarView();
+});
+on("grammar-search-input", "input", renderGrammarList);
+
+function renderGrammarList() {
+  const listEl = document.getElementById("grammar-list");
+  if (!listEl) return;
+  const query = normalizeWord(document.getElementById("grammar-search-input")?.value);
+  const notes = (db.grammar || []).filter((g) => {
+    if (!query) return true;
+    return `${g.title} ${g.category} ${g.content}`.toLowerCase().includes(query);
+  });
+
+  listEl.innerHTML = "";
+  if (notes.length === 0) {
+    listEl.innerHTML = `<div class="empty-state">No hay apuntes de gramática que coincidan.</div>`;
+    return;
+  }
+
+  notes.forEach((note) => {
+    const card = document.createElement("div");
+    card.className = "grammar-card";
+    card.innerHTML = `
+      <div class="grammar-card-header">
+        <div>
+          <div class="grammar-card-cat">${escapeHTML(note.category || "General")}</div>
+          <div class="grammar-card-title">${escapeHTML(note.title)}</div>
+        </div>
+        <div class="browser-item-actions">
+          <button type="button" class="deck-icon-action gram-edit-btn" title="Editar apunte">✏️</button>
+          <button type="button" class="deck-icon-action delete-deck-btn gram-del-btn" title="Eliminar apunte">🗑️</button>
+        </div>
+      </div>
+      <div class="grammar-card-body">${escapeHTML(note.content)}</div>`;
+
+    card.querySelector(".gram-edit-btn")?.addEventListener("click", () => openGrammarModal(note));
+    card.querySelector(".gram-del-btn")?.addEventListener("click", async () => {
+      const ok = await showConfirm(`¿Eliminar el apunte "${note.title}"?`, "Eliminar apunte", "Eliminar", true);
+      if (!ok) return;
+      db.grammar = (db.grammar || []).filter((g) => g.id !== note.id);
+      saveDatabase();
+      renderGrammarList();
+      showToast("Apunte eliminado");
+    });
+    listEl.appendChild(card);
+  });
+}
+
+function openGrammarModal(note = null) {
+  editingGrammarId = note ? note.id : null;
+  document.getElementById("grammar-modal-title").textContent = note ? "Editar apunte" : "Nuevo apunte de gramática";
+  document.getElementById("grammar-title-input").value = note ? note.title : "";
+  document.getElementById("grammar-category-input").value = note ? note.category : "Alemán · Gramática";
+  document.getElementById("grammar-content-input").value = note ? note.content : "";
+  openModal("grammar-modal");
+  setTimeout(() => document.getElementById("grammar-title-input")?.focus(), 60);
+}
+
+on("new-grammar-btn", "click", () => openGrammarModal(null));
+
+on("grammar-form", "submit", async (e) => {
+  e.preventDefault();
+  const title = document.getElementById("grammar-title-input").value.trim();
+  const category = document.getElementById("grammar-category-input").value.trim() || "General";
+  const content = document.getElementById("grammar-content-input").value.trim();
+
+  if (!title || !content) {
+    await showAlert("Escribe un título y la explicación del apunte.", "Campos obligatorios");
+    return;
+  }
+
+  if (!db.grammar) db.grammar = [];
+  if (editingGrammarId) {
+    const existing = db.grammar.find((g) => g.id === editingGrammarId);
+    if (existing) {
+      existing.title = title;
+      existing.category = category;
+      existing.content = content;
+    }
+  } else {
+    db.grammar.unshift({
+      id: `gram_${Date.now()}`,
+      title,
+      category,
+      content
+    });
+  }
+
+  editingGrammarId = null;
+  saveDatabase();
+  closeModal("grammar-modal");
+  renderGrammarList();
+  showToast("Apunte guardado", "success");
+});
+
+/* ---------------- Importar CSV (con vista previa) y respaldos JSON ---------------- */
 
 on("menu-import-csv", "click", () => {
   toggleDropdown(false);
   if (Object.keys(db.decks).length === 0) {
     db.decks["Alemán B1"] = [];
-    db.deckSettings["Alemán B1"] = normalizeDeckSettings();
+    db.deckSettings["Alemán B1"] = normalizeDeckSettings({}, "Alemán B1");
     saveDatabase();
     renderDecks();
   }
   populateDeckSelect("csv-deck-select");
   document.getElementById("csv-file-input").value = "";
+  document.getElementById("csv-preview-box")?.classList.add("hidden");
   openModal("import-csv-modal");
 });
 
@@ -1369,6 +1851,44 @@ function parseCSV(text) {
   return rows;
 }
 
+function extractValidCSVRows(text) {
+  const rows = parseCSV(text);
+  const headerWords = new Set(["frente", "front", "palabra", "word", "pregunta", "term", "término"]);
+  const valid = [];
+  rows.forEach((cols, idx) => {
+    if (cols.length < 2) return;
+    const front = String(cols[0] || "").trim();
+    const meaning = String(cols[1] || "").trim();
+    const example = String(cols[2] || "").trim();
+    if (!front || !meaning) return;
+    if (idx === 0 && headerWords.has(normalizeWord(front))) return;
+    valid.push({ front, meaning, example });
+  });
+  return valid;
+}
+
+on("csv-file-input", "change", () => {
+  const file = document.getElementById("csv-file-input").files[0];
+  const previewBox = document.getElementById("csv-preview-box");
+  if (!previewBox) return;
+  if (!file) {
+    previewBox.classList.add("hidden");
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const valid = extractValidCSVRows(String(e.target.result || ""));
+    if (valid.length === 0) {
+      previewBox.textContent = "No se detectaron filas válidas (se necesitan al menos 2 columnas).";
+    } else {
+      const sample = valid.slice(0, 3).map((r, i) => `${i + 1}. ${r.front} → ${r.meaning}`).join("\n");
+      previewBox.textContent = `Detectadas ${valid.length} tarjetas válidas:\n${sample}${valid.length > 3 ? "\n..." : ""}`;
+    }
+    previewBox.classList.remove("hidden");
+  };
+  reader.readAsText(file, "UTF-8");
+});
+
 on("confirm-import-csv-btn", "click", async () => {
   const deckName = document.getElementById("csv-deck-select").value;
   const file = document.getElementById("csv-file-input").files[0];
@@ -1383,21 +1903,13 @@ on("confirm-import-csv-btn", "click", async () => {
 
   const reader = new FileReader();
   reader.onload = async (e) => {
-    const rows = parseCSV(String(e.target.result || ""));
+    const validRows = extractValidCSVRows(String(e.target.result || ""));
     const existingSet = new Set(db.decks[deckName].map((c) => normalizeWord(c.front)));
-    const headerWords = new Set(["frente", "front", "palabra", "word", "pregunta", "term", "término"]);
     let added = 0;
     let skipped = 0;
 
-    rows.forEach((cols, idx) => {
-      if (cols.length < 2) return;
-      const front = String(cols[0] || "").trim();
-      const meaning = String(cols[1] || "").trim();
-      const example = String(cols[2] || "").trim();
-      if (!front || !meaning) return;
-      if (idx === 0 && headerWords.has(normalizeWord(front))) return;
-
-      const norm = normalizeWord(front);
+    validRows.forEach((item, idx) => {
+      const norm = normalizeWord(item.front);
       if (existingSet.has(norm)) {
         skipped++;
         return;
@@ -1406,16 +1918,12 @@ on("confirm-import-csv-btn", "click", async () => {
       db.decks[deckName].push(
         normalizeCard({
           id: `csv_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
-          front,
-          back: buildBackHTML(meaning, example),
-          meaning,
-          example,
+          cardType: "basic",
+          front: item.front,
+          back: buildBackHTML(item.meaning, item.example),
+          meaning: item.meaning,
+          example: item.example,
           state: "new",
-          stepIndex: 0,
-          reps: 0,
-          lapses: 0,
-          interval: 0,
-          ease: 2.5,
           due: Date.now()
         })
       );
@@ -1514,7 +2022,7 @@ on("json-file-input", "change", () => {
         for (const [name, cards] of Object.entries(parsed.decks)) {
           if (!db.decks[name]) {
             db.decks[name] = cards;
-            db.deckSettings[name] = parsed.deckSettings[name] || normalizeDeckSettings();
+            db.deckSettings[name] = parsed.deckSettings[name] || normalizeDeckSettings({}, name);
           } else {
             const existing = new Set(db.decks[name].map((c) => normalizeWord(c.front)));
             for (const c of cards) {
@@ -1555,7 +2063,7 @@ on("menu-storage-info", "click", async () => {
     `• Caché Offline (SW): ${swActive ? "Activa y lista" : "Instalándose / recarga para activar"}`,
     `• Base de datos: ${storageBackend === "indexeddb" ? "IndexedDB" : "localStorage"}`,
     `• Almacenamiento persistente: ${isPersistentStorage ? "Concedido" : "Estándar del navegador"}`,
-    `• Contenido: ${deckNames.length} mazos, ${totalCards} tarjetas`,
+    `• Contenido: ${deckNames.length} mazos, ${totalCards} tarjetas, ${(db.grammar || []).length} apuntes`,
     `• Último respaldo .JSON: ${backupStr}`
   ];
 
@@ -1590,7 +2098,6 @@ function startStudy(deckName, ignoreLimits = false) {
   const settings = getDeckSettings(deckName);
   const today = getTodayDeckStats(deckName);
 
-  // Limpiar tarjetas enterradas de días anteriores
   for (const c of cards) {
     if (c.buriedUntil && c.buriedUntil <= now) c.buriedUntil = 0;
   }
@@ -1618,11 +2125,9 @@ function startStudy(deckName, ignoreLimits = false) {
     }
   }
 
-  const totalInitial = learningQueue.length + reviewQueue.length + newQueue.length;
   studySession = {
     deckName,
     ignoreLimits,
-    totalInitial: Math.max(1, totalInitial),
     completedCount: 0,
     learningQueue,
     reviewQueue,
@@ -1630,39 +2135,26 @@ function startStudy(deckName, ignoreLimits = false) {
     interleaveCounter: 0
   };
 
-  document.getElementById("header-title").textContent = deckName;
-  document.getElementById("back-btn").classList.remove("hidden");
-  document.getElementById("menu-wrapper").classList.add("hidden");
-  document.getElementById("study-header-actions").classList.remove("hidden");
   document.getElementById("study-algo-pill").textContent =
     settings.algorithm === "fsrs"
       ? `FSRS ${Math.round(settings.desiredRetention * 100)}%`
       : "SM-2";
-  document.getElementById("decks-view").classList.add("hidden");
-  document.getElementById("decks-footer").classList.add("hidden");
-  document.getElementById("study-view").classList.remove("hidden");
-  document.getElementById("study-footer").classList.remove("hidden");
+
+  switchView("study", deckName);
   showNextCard();
 }
 
 function exitStudy() {
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   clearWaitingTimer();
   currentDeckName = null;
   currentCard = null;
   studySession = null;
   undoStack = [];
-  document.getElementById("header-title").textContent = "Card Flash";
-  document.getElementById("back-btn").classList.add("hidden");
-  document.getElementById("menu-wrapper").classList.remove("hidden");
-  document.getElementById("study-header-actions").classList.add("hidden");
-  document.getElementById("study-view").classList.add("hidden");
-  document.getElementById("study-footer").classList.add("hidden");
-  document.getElementById("decks-view").classList.remove("hidden");
-  document.getElementById("decks-footer").classList.remove("hidden");
+  switchView("decks", "Card Flash");
   renderDecks();
 }
 
-on("back-btn", "click", exitStudy);
 on("done-back-btn", "click", exitStudy);
 
 function updateUndoButton() {
@@ -1690,13 +2182,11 @@ function pickNextCard(allowAheadLearning = false) {
   if (!studySession) return { card: null, source: null, waitingCard: null };
   const now = Date.now();
 
-  // 1) Tarjetas en aprendizaje/reaprendizaje cuyo tiempo ya venció
   studySession.learningQueue.sort((a, b) => (a.due || 0) - (b.due || 0));
   if (studySession.learningQueue.length > 0 && (studySession.learningQueue[0].due || 0) <= now) {
     return { card: studySession.learningQueue[0], source: "learning", waitingCard: null };
   }
 
-  // 2) Intercalar repasos (4) y nuevas (1) para sesiones más naturales
   const hasRev = studySession.reviewQueue.length > 0;
   const hasNew = studySession.newQueue.length > 0;
   if (hasRev && hasNew) {
@@ -1708,7 +2198,6 @@ function pickNextCard(allowAheadLearning = false) {
   if (hasRev) return { card: studySession.reviewQueue[0], source: "review", waitingCard: null };
   if (hasNew) return { card: studySession.newQueue[0], source: "new", waitingCard: null };
 
-  // 3) Solo quedan tarjetas en aprendizaje esperando sus minutos
   if (studySession.learningQueue.length > 0) {
     if (allowAheadLearning) {
       return { card: studySession.learningQueue[0], source: "learning", waitingCard: null };
@@ -1723,11 +2212,18 @@ function renderCurrentCardText() {
   if (!currentCard || !currentDeckName) return;
   const settings = getDeckSettings(currentDeckName);
 
-  document.getElementById("card-front").textContent = currentCard.front;
+  document.getElementById("card-front").innerHTML = formatFrontHTML(currentCard, settings, !showingFront);
   document.getElementById("card-back").innerHTML = sanitizeCardHTML(currentCard.back);
 
+  const speakBtn = document.getElementById("speak-front-btn");
+  if (speakBtn) {
+    speakBtn.classList.toggle("hidden", !settings.ttsLang);
+  }
+
   const stateBadge = document.getElementById("card-state-badge");
+  const typeBadge = document.getElementById("card-type-badge");
   const leechBadge = document.getElementById("card-leech-badge");
+
   if (stateBadge) {
     stateBadge.className = "card-badge";
     if (currentCard.state === "new") {
@@ -1739,6 +2235,17 @@ function renderCurrentCardText() {
     } else {
       stateBadge.textContent = `Repaso · ${currentCard.interval}d`;
       stateBadge.classList.add("badge-review");
+    }
+  }
+  if (typeBadge) {
+    if (currentCard.cardType === "cloze") {
+      typeBadge.textContent = "Huecos";
+      typeBadge.classList.remove("hidden");
+    } else if (currentCard.cardType === "typein") {
+      typeBadge.textContent = "Escribir";
+      typeBadge.classList.remove("hidden");
+    } else {
+      typeBadge.classList.add("hidden");
     }
   }
   if (leechBadge) {
@@ -1757,6 +2264,14 @@ function showNextCard(allowAheadLearning = false) {
   const ratingBtns = document.getElementById("rating-buttons");
   const editBtn = document.getElementById("edit-card-btn");
   const actionsBtn = document.getElementById("card-actions-btn");
+  const typeBox = document.getElementById("type-answer-box");
+  const typeInput = document.getElementById("type-answer-input");
+  const typeResult = document.getElementById("type-answer-result");
+
+  flashcardEl.style.transform = "";
+  flashcardEl.classList.remove("swiping-left", "swiping-right");
+  document.getElementById("swipe-hint-left")?.classList.add("hidden");
+  document.getElementById("swipe-hint-right")?.classList.add("hidden");
 
   const { card, waitingCard } = pickNextCard(allowAheadLearning);
 
@@ -1826,7 +2341,35 @@ function showNextCard(allowAheadLearning = false) {
   document.getElementById("card-back").classList.add("hidden");
   showBtn.classList.remove("hidden");
   ratingBtns.classList.add("hidden");
+
+  if (typeResult) typeResult.classList.add("hidden");
+  if (typeBox && typeInput) {
+    const isTypeIn = currentCard.cardType === "typein";
+    typeBox.classList.toggle("hidden", !isTypeIn);
+    typeInput.value = "";
+    if (isTypeIn) setTimeout(() => typeInput.focus(), 60);
+  }
+
+  const settings = getDeckSettings(currentDeckName);
+  if (settings.ttsLang && settings.ttsAuto) {
+    speakText(currentCard.front, settings.ttsLang);
+  }
 }
+
+on("speak-front-btn", "click", (e) => {
+  e.stopPropagation();
+  if (!currentCard || !currentDeckName) return;
+  const settings = getDeckSettings(currentDeckName);
+  speakText(currentCard.front, settings.ttsLang);
+});
+
+on("type-answer-input", "click", (e) => e.stopPropagation());
+on("type-answer-input", "keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    revealAnswer();
+  }
+});
 
 on("study-ahead-btn", "click", () => showNextCard(true));
 on("study-extra-btn", "click", () => {
@@ -1836,12 +2379,29 @@ on("study-extra-btn", "click", () => {
 function revealAnswer() {
   if (!currentCard || !showingFront || !currentDeckName) return;
   showingFront = false;
+  const settings = getDeckSettings(currentDeckName);
+
+  if (currentCard.cardType === "cloze") {
+    document.getElementById("card-front").innerHTML = formatFrontHTML(currentCard, settings, true);
+  }
+
+  if (currentCard.cardType === "typein") {
+    const typeBox = document.getElementById("type-answer-box");
+    const typeInput = document.getElementById("type-answer-input");
+    const typeResult = document.getElementById("type-answer-result");
+    const expected = currentCard.meaning || stripHTML(currentCard.back);
+    if (typeBox) typeBox.classList.add("hidden");
+    if (typeResult && typeInput) {
+      typeResult.innerHTML = renderTypeAnswerDiff(typeInput.value, expected);
+      typeResult.classList.remove("hidden");
+    }
+  }
+
   document.getElementById("card-divider").classList.remove("hidden");
   document.getElementById("card-back").classList.remove("hidden");
   document.getElementById("show-answer-btn").classList.add("hidden");
   document.getElementById("rating-buttons").classList.remove("hidden");
 
-  const settings = getDeckSettings(currentDeckName);
   const now = Date.now();
   document.getElementById("time-again").textContent = computeNextSchedule(currentCard, "again", settings, now).label;
   document.getElementById("time-hard").textContent = computeNextSchedule(currentCard, "hard", settings, now).label;
@@ -1850,17 +2410,81 @@ function revealAnswer() {
 }
 
 on("show-answer-btn", "click", revealAnswer);
-on("flashcard", "click", () => {
+on("flashcard", "click", (e) => {
+  if (e.target.closest("input, button, [data-info-key]")) return;
   const sel = window.getSelection ? window.getSelection().toString() : "";
   if (sel) return;
   revealAnswer();
 });
 on("flashcard", "keydown", (e) => {
+  if (e.target.tagName === "INPUT") return;
   if (e.key === " " || e.key === "Enter") {
     e.preventDefault();
     revealAnswer();
   }
 });
+
+/* ---------------- Gestos táctiles (Swipe izquierda = Otra vez, derecha = Bien) ---------------- */
+
+(function initSwipeGestures() {
+  const cardEl = document.getElementById("flashcard");
+  if (!cardEl) return;
+  let startX = 0;
+  let startY = 0;
+  let tracking = false;
+  let horizontalLock = false;
+
+  cardEl.addEventListener("touchstart", (e) => {
+    if (showingFront || !currentCard || e.touches.length !== 1) return;
+    startX = e.touches[0].clientX;
+    startY = e.touches[0].clientY;
+    tracking = true;
+    horizontalLock = false;
+    cardEl.style.transition = "none";
+  }, { passive: true });
+
+  cardEl.addEventListener("touchmove", (e) => {
+    if (!tracking || e.touches.length !== 1) return;
+    const dx = e.touches[0].clientX - startX;
+    const dy = e.touches[0].clientY - startY;
+
+    if (!horizontalLock) {
+      if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) {
+        tracking = false;
+        cardEl.style.transform = "";
+        return;
+      }
+      if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+        horizontalLock = true;
+      }
+    }
+
+    if (horizontalLock) {
+      const rot = clamp(dx * 0.03, -8, 8);
+      cardEl.style.transform = `translateX(${dx}px) rotate(${rot}deg)`;
+      cardEl.classList.toggle("swiping-left", dx < -45);
+      cardEl.classList.toggle("swiping-right", dx > 45);
+      document.getElementById("swipe-hint-left")?.classList.toggle("hidden", dx >= -45);
+      document.getElementById("swipe-hint-right")?.classList.toggle("hidden", dx <= 45);
+    }
+  }, { passive: true });
+
+  cardEl.addEventListener("touchend", (e) => {
+    if (!tracking) return;
+    tracking = false;
+    cardEl.style.transition = "transform 0.16s ease, border-color 0.16s ease";
+    const dx = (e.changedTouches[0]?.clientX ?? startX) - startX;
+
+    cardEl.style.transform = "";
+    cardEl.classList.remove("swiping-left", "swiping-right");
+    document.getElementById("swipe-hint-left")?.classList.add("hidden");
+    document.getElementById("swipe-hint-right")?.classList.add("hidden");
+
+    if (horizontalLock && Math.abs(dx) >= 95) {
+      rateCurrentCard(dx < 0 ? "again" : "good");
+    }
+  }, { passive: true });
+})();
 
 function pushUndoSnapshot() {
   if (!studySession || !currentDeckName) return;
@@ -1936,7 +2560,7 @@ on("card-actions-btn", "click", async () => {
     removeCardFromQueues(currentCard.id);
     saveDatabase();
     showNextCard(false);
-    showToast("Tarjeta suspendida (reactivable en Opciones)");
+    showToast("Tarjeta suspendida (reactivable en Tarjetas)");
   } else if (action === "delete") {
     const ok = await showConfirm(
       `¿Eliminar definitivamente la tarjeta "${currentCard.front}"?`,
@@ -1955,87 +2579,107 @@ on("card-actions-btn", "click", async () => {
   }
 });
 
+function rateCurrentCard(rate) {
+  if (!currentCard || !studySession || !currentDeckName) return;
+  const settings = getDeckSettings(currentDeckName);
+  const now = Date.now();
+  const wasNew = currentCard.state === "new";
+  const wasReview = currentCard.state === "review";
+
+  pushUndoSnapshot();
+
+  const { next } = computeNextSchedule(currentCard, rate, settings, now);
+  Object.assign(currentCard, next);
+
+  const today = getTodayDeckStats(currentDeckName);
+  if (wasNew) today.newStudied = (today.newStudied || 0) + 1;
+  else if (wasReview) today.reviewed = (today.reviewed || 0) + 1;
+  today[rate] = (today[rate] || 0) + 1;
+
+  removeCardFromQueues(currentCard.id);
+  if (currentCard.state === "learning" || currentCard.state === "relearning") {
+    studySession.learningQueue.push(currentCard);
+  } else {
+    studySession.completedCount += 1;
+    if (wasReview || wasNew) studySession.interleaveCounter += 1;
+  }
+
+  if (rate === "again" && wasReview && currentCard.lapses === settings.leechThreshold) {
+    showToast("Tarjeta marcada como difícil frecuente", "info", 2800);
+  }
+
+  saveDatabase();
+  showNextCard(false);
+}
+
 document.querySelectorAll(".rate-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    if (!currentCard || !studySession || !currentDeckName) return;
-    const rate = btn.getAttribute("data-rate");
-    const settings = getDeckSettings(currentDeckName);
-    const now = Date.now();
-    const wasNew = currentCard.state === "new";
-    const wasReview = currentCard.state === "review";
-
-    pushUndoSnapshot();
-
-    const { next } = computeNextSchedule(currentCard, rate, settings, now);
-    Object.assign(currentCard, next);
-
-    const today = getTodayDeckStats(currentDeckName);
-    if (wasNew) today.newStudied = (today.newStudied || 0) + 1;
-    else if (wasReview) today.reviewed = (today.reviewed || 0) + 1;
-    today[rate] = (today[rate] || 0) + 1;
-
-    removeCardFromQueues(currentCard.id);
-    if (currentCard.state === "learning" || currentCard.state === "relearning") {
-      studySession.learningQueue.push(currentCard);
-    } else {
-      studySession.completedCount += 1;
-      if (wasReview || wasNew) studySession.interleaveCounter += 1;
-    }
-
-    if (rate === "again" && wasReview && currentCard.lapses === settings.leechThreshold) {
-      showToast("Tarjeta marcada como difícil frecuente", "info", 2800);
-    }
-
-    saveDatabase();
-    showNextCard(false);
-  });
+  btn.addEventListener("click", () => rateCurrentCard(btn.getAttribute("data-rate")));
 });
+
+/* ---------------- Ayuda contextual minimalista (?) ---------------- */
 
 const INFO_TOPICS = {
   counters: {
-    title: "Significado de los colores",
+    title: "Qué significan los colores",
     message:
-      "• Azul (Nuev.): Tarjetas nuevas que todavía no has visto hoy (limitadas por tu cupo diario).\n\n" +
-      "• Rojo (Apr.): Tarjetas en aprendizaje o reaprendizaje que estás repitiendo en pasos de minutos (ej. 1m, 10m).\n\n" +
-      "• Verde (Rep.): Tarjetas ya graduadas de días anteriores que te toca repasar hoy. El primer día siempre está en 0 hasta que pasen sus días de intervalo."
+      "• Azul (Nuevas): Tarjetas que aún no has visto hoy.\n" +
+      "• Rojo (Aprendiendo): Tarjetas que estás repitiendo hoy en minutos.\n" +
+      "• Verde (Repasos): Tarjetas de días anteriores que toca repasar hoy (el primer día es 0)."
   },
   algorithm: {
-    title: "Algoritmos de repaso",
+    title: "Algoritmo de repaso",
     message:
-      "• FSRS (Recomendado): Algoritmo moderno que calcula tu curva de olvido según la dificultad de cada tarjeta y tu retención objetivo. Logra la misma memoria con ~20-30% menos repasos.\n\n" +
-      "• SM-2 Clásico: Fórmula tradicional de Anki con factor de facilidad fijo que multiplica los intervalos tras cada acierto."
+      "• FSRS (Recomendado): Se adapta a tu memoria y reduce ~25% los repasos.\n" +
+      "• SM-2 Clásico: Multiplica los días con una fórmula fija."
   },
   retention: {
-    title: "Retención objetivo (FSRS)",
+    title: "Retención objetivo",
     message:
-      "Porcentaje de probabilidad de recordar una tarjeta justo el día que te vuelve a tocar.\n\n" +
-      "• 85%: Menos repasos diarios, más relajado.\n" +
-      "• 90%: Equilibrio ideal para idiomas (recomendado).\n" +
-      "• 92-95%: Intervalos más cortos para exámenes o vocabulario exigente."
+      "Probabilidad de recordar la tarjeta el día que te vuelve a salir.\n\n" +
+      "90% es el equilibrio ideal. Súbelo a 92–95% si preparas un examen."
   },
-  limits: {
-    title: "Límites diarios",
-    message:
-      "Controla cuántas tarjetas nuevas y cuántos repasos pendientes aparecen como máximo cada día en este mazo.\n\n" +
-      "Pon 0 si quieres estudiar sin límite diario. Si llegas al límite, siempre puedes pulsar «Seguir estudiando (sin límite)» al terminar."
+  newLimit: {
+    title: "Nuevas por día",
+    message: "Máximo de tarjetas nuevas que verás cada día en este mazo. Pon 0 para no tener límite."
   },
-  steps: {
-    title: "Pasos en minutos",
+  reviewLimit: {
+    title: "Repasos por día",
+    message: "Máximo de tarjetas ya aprendidas que repasarás cada día. Pon 0 para no tener límite."
+  },
+  learningSteps: {
+    title: "Minutos para tarjetas nuevas",
     message:
-      "• Pasos aprend.: Minutos que tarda en volver una tarjeta nueva antes de graduarse a días (ej. «1, 10» = la ves al minuto y luego a los 10 min).\n\n" +
-      "• Pasos fallo: Minutos que tarda en volver una tarjeta que ya sabías cuando fallas con «Otra vez»."
+      "Minutos que tarda en volver una tarjeta nueva antes de pasar a días.\n\n" +
+      "Ejemplo «1, 10»: si aciertas la 1.ª vez vuelve en 10 min; si aciertas la 2.ª, pasa a días."
+  },
+  relearningSteps: {
+    title: "Minutos tras fallar un repaso",
+    message:
+      "Minutos que tarda en volver una tarjeta que ya sabías cuando fallas con «Otra vez» (ej. «10» = vuelve en 10 min)."
   },
   newOrder: {
     title: "Orden de tarjetas nuevas",
+    message: "Aleatorio mezcla las palabras para no memorizarlas por posición. En orden respeta el orden en que las añadiste."
+  },
+  tts: {
+    title: "Voz sin conexión",
+    message: "Usa las voces instaladas en tu iPhone para leer la palabra en voz alta sin internet."
+  },
+  genderColors: {
+    title: "Colores de género",
+    message: "Colorea automáticamente el artículo alemán al inicio de la tarjeta: der (azul), die (rosa) y das (verde)."
+  },
+  cardType: {
+    title: "Tipos de tarjeta",
     message:
-      "• Aleatorio: Mezcla las tarjetas nuevas para no memorizarlas por su posición en la lista.\n\n" +
-      "• En orden: Las muestra exactamente en el orden en que las añadiste o importaste."
+      "• Básica: Frente → Reverso.\n" +
+      "• Básica + Inversa: Crea 2 tarjetas (directa y al revés).\n" +
+      "• Escribir respuesta: Te pide teclear la palabra y corrige letra a letra.\n" +
+      "• Huecos (Cloze): Oculta palabras marcadas con {{c1::...}}."
   },
   leech: {
     title: "Tarjeta difícil frecuente",
-    message:
-      "Has fallado esta tarjeta varias veces cuando ya estaba en repaso.\n\n" +
-      "Consejo: Pulsa el icono de lápiz (✏️) arriba para simplificarla, añadir una frase de ejemplo o una pista que te ayude a recordarla."
+    message: "La has fallado varias veces. Toca el lápiz (✏️) arriba para simplificarla o añadir una pista."
   }
 };
 
