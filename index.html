@@ -9,10 +9,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Card Flash" />
   <title>Card Flash</title>
-  <link rel="manifest" href="manifest.json?v=5" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=5" />
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=5" />
-  <link rel="stylesheet" href="style.css?v=5" />
+  <link rel="manifest" href="manifest.json?v=6" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=6" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=6" />
+  <link rel="stylesheet" href="style.css?v=6" />
 </head>
 <body>
   <div class="app-container">
@@ -26,6 +26,29 @@
         </button>
         <h1 id="header-title">Card Flash</h1>
         <span id="offline-badge" class="offline-badge hidden" title="Trabajando sin conexión">Sin red</span>
+      </div>
+
+      <!-- Acciones rápidas en estudio (ocultas en lista de mazos) -->
+      <div id="study-header-actions" class="study-header-actions hidden">
+        <button id="undo-btn" class="icon-btn" type="button" title="Deshacer última respuesta" aria-label="Deshacer" disabled>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 14L4 9l5-5"></path>
+            <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"></path>
+          </svg>
+        </button>
+        <button id="edit-card-btn" class="icon-btn" type="button" title="Editar tarjeta actual" aria-label="Editar tarjeta">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20h9"></path>
+            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+          </svg>
+        </button>
+        <button id="card-actions-btn" class="icon-btn" type="button" title="Opciones de tarjeta" aria-label="Opciones de tarjeta">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <circle cx="12" cy="5" r="1.4" fill="currentColor"></circle>
+            <circle cx="12" cy="12" r="1.4" fill="currentColor"></circle>
+            <circle cx="12" cy="19" r="1.4" fill="currentColor"></circle>
+          </svg>
+        </button>
       </div>
 
       <!-- Menú desplegable de 3 barras horizontales -->
@@ -69,7 +92,7 @@
           <span class="stat-new">Nuev.</span>
           <span class="stat-learn">Apr.</span>
           <span class="stat-review">Rep.</span>
-          <span class="col-action-spacer"></span>
+          <span class="col-action-spacer-wide"></span>
         </div>
       </div>
 
@@ -78,13 +101,24 @@
 
     <!-- Vista de estudio -->
     <main id="study-view" class="main-content hidden">
-      <div class="study-status-bar">
-        <span id="study-new-count" class="stat-new">0</span>
-        <span id="study-learn-count" class="stat-learn">0</span>
-        <span id="study-review-count" class="stat-review">0</span>
+      <div class="study-top-meta">
+        <div class="study-status-bar">
+          <span id="study-new-count" class="stat-new" title="Nuevas">0</span>
+          <span id="study-learn-count" class="stat-learn" title="Aprendiendo">0</span>
+          <span id="study-review-count" class="stat-review" title="Repasos">0</span>
+        </div>
+        <span id="study-algo-pill" class="study-algo-pill">FSRS</span>
+      </div>
+
+      <div class="study-progress-track" aria-hidden="true">
+        <div id="study-progress-fill" class="study-progress-fill"></div>
       </div>
 
       <div id="flashcard" class="flashcard" role="button" tabindex="0" aria-label="Mostrar respuesta">
+        <div class="card-meta-badges">
+          <span id="card-state-badge" class="card-badge hidden"></span>
+          <span id="card-leech-badge" class="card-badge badge-leech hidden">Difícil frecuente</span>
+        </div>
         <div class="flashcard-inner">
           <div id="card-front" class="card-front"></div>
           <hr id="card-divider" class="card-divider hidden" />
@@ -92,10 +126,19 @@
         </div>
       </div>
 
+      <div id="study-waiting" class="study-done hidden">
+        <h2>En espera de repaso</h2>
+        <p id="study-waiting-text">Próxima tarjeta en aprendizaje en 0s.</p>
+        <button id="study-ahead-btn" class="btn btn-primary" type="button">Repasar ya</button>
+      </div>
+
       <div id="study-done" class="study-done hidden">
         <h2>¡Repaso completado!</h2>
-        <p>No quedan tarjetas pendientes en este mazo por ahora.</p>
-        <button id="done-back-btn" class="btn btn-primary" type="button">Volver a mis mazos</button>
+        <p id="study-done-text">No quedan tarjetas pendientes en este mazo por ahora.</p>
+        <div class="study-done-actions">
+          <button id="study-extra-btn" class="btn btn-secondary hidden" type="button">Seguir estudiando (sin límite)</button>
+          <button id="done-back-btn" class="btn btn-primary" type="button">Volver a mis mazos</button>
+        </div>
       </div>
     </main>
 
@@ -111,15 +154,15 @@
       <div id="rating-buttons" class="rating-grid hidden">
         <button class="rate-btn rate-again" type="button" data-rate="again">
           <span class="rate-label">Otra vez</span>
-          <span class="rate-time" id="time-again">&lt; 1m</span>
+          <span class="rate-time" id="time-again">1m</span>
         </button>
         <button class="rate-btn rate-hard" type="button" data-rate="hard">
           <span class="rate-label">Difícil</span>
-          <span class="rate-time" id="time-hard">12h</span>
+          <span class="rate-time" id="time-hard">6m</span>
         </button>
         <button class="rate-btn rate-good" type="button" data-rate="good">
           <span class="rate-label">Bien</span>
-          <span class="rate-time" id="time-good">1d</span>
+          <span class="rate-time" id="time-good">10m</span>
         </button>
         <button class="rate-btn rate-easy" type="button" data-rate="easy">
           <span class="rate-label">Fácil</span>
@@ -129,7 +172,7 @@
     </footer>
   </div>
 
-  <!-- Modal: Añadir palabra -->
+  <!-- Modal: Añadir / Editar palabra -->
   <div id="add-word-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="add-word-title">
     <div class="modal-card">
       <div class="modal-header">
@@ -138,8 +181,10 @@
       </div>
       <form id="add-word-form">
         <div class="modal-body">
-          <label class="field-label" for="word-deck-select">Mazo de destino</label>
-          <select id="word-deck-select" class="input-field"></select>
+          <div id="word-deck-group">
+            <label class="field-label" for="word-deck-select">Mazo de destino</label>
+            <select id="word-deck-select" class="input-field"></select>
+          </div>
 
           <label class="field-label" for="word-front-input">Palabra o expresión</label>
           <input type="text" id="word-front-input" class="input-field" placeholder="Ej. die Voraussetzung, -en" autocomplete="off" autocorrect="off" autocapitalize="none" />
@@ -177,6 +222,75 @@
         <div class="modal-actions">
           <button class="btn btn-secondary" type="button" data-close="new-deck-modal">Cancelar</button>
           <button id="create-deck-confirm-btn" class="btn btn-primary" type="submit">Crear</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Opciones del mazo (SRS, límites, renombrar) -->
+  <div id="deck-settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="deck-settings-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="deck-settings-title">Opciones del mazo</h2>
+        <button class="modal-close" type="button" data-close="deck-settings-modal" aria-label="Cerrar">×</button>
+      </div>
+      <form id="deck-settings-form">
+        <div class="modal-body">
+          <label class="field-label" for="settings-deck-name">Nombre del mazo</label>
+          <input type="text" id="settings-deck-name" class="input-field" autocomplete="off" />
+
+          <label class="field-label" for="settings-algorithm">Algoritmo de repaso</label>
+          <select id="settings-algorithm" class="input-field">
+            <option value="fsrs">FSRS (Recomendado — menos repasos)</option>
+            <option value="sm2">SM-2 Clásico mejorado</option>
+          </select>
+
+          <div id="settings-retention-group">
+            <label class="field-label" for="settings-retention">Retención objetivo (FSRS)</label>
+            <select id="settings-retention" class="input-field">
+              <option value="0.85">85% (Carga ligera)</option>
+              <option value="0.90">90% (Equilibrado — estándar)</option>
+              <option value="0.92">92% (Exigente)</option>
+              <option value="0.95">95% (Máxima memoria / examen)</option>
+            </select>
+          </div>
+
+          <div class="form-row-2">
+            <div>
+              <label class="field-label" for="settings-new-limit">Nuevas / día</label>
+              <input type="number" id="settings-new-limit" class="input-field" min="0" max="999" inputmode="numeric" />
+            </div>
+            <div>
+              <label class="field-label" for="settings-review-limit">Repasos / día</label>
+              <input type="number" id="settings-review-limit" class="input-field" min="0" max="9999" inputmode="numeric" />
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div>
+              <label class="field-label" for="settings-learning-steps">Pasos aprend. (min)</label>
+              <input type="text" id="settings-learning-steps" class="input-field" placeholder="1, 10" autocomplete="off" />
+            </div>
+            <div>
+              <label class="field-label" for="settings-relearning-steps">Pasos fallo (min)</label>
+              <input type="text" id="settings-relearning-steps" class="input-field" placeholder="10" autocomplete="off" />
+            </div>
+          </div>
+
+          <label class="field-label" for="settings-new-order">Orden de tarjetas nuevas</label>
+          <select id="settings-new-order" class="input-field">
+            <option value="random">Aleatorio (evita orden predecible)</option>
+            <option value="sequential">En orden de creación</option>
+          </select>
+
+          <div id="settings-hidden-cards-box" class="info-row hidden">
+            <span id="settings-hidden-cards-text" class="helper-text"></span>
+            <button id="settings-unhide-btn" class="btn btn-secondary btn-compact" type="button">Reactivar todas</button>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-secondary" type="button" data-close="deck-settings-modal">Cancelar</button>
+          <button class="btn btn-primary" type="submit">Guardar</button>
         </div>
       </form>
     </div>
@@ -221,7 +335,7 @@
     </div>
   </div>
 
-  <!-- Modal: Diálogo personalizado (reemplaza alert/confirm nativos en iOS PWA) -->
+  <!-- Modal: Diálogo personalizado -->
   <div id="dialog-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
     <div class="modal-card">
       <div class="modal-header">
@@ -241,6 +355,6 @@
   <!-- Input oculto para restaurar respaldo JSON -->
   <input type="file" id="json-file-input" accept=".json,application/json" class="hidden" />
 
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

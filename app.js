@@ -4,31 +4,74 @@ const IDB_VERSION = 1;
 const IDB_STORE = "kv";
 const IDB_KEY = "main_db";
 
+const MIN_MS = 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Parámetros estándar FSRS-4.5/5 (DSR)
+const FSRS_W = [
+  0.4072, 1.1829, 3.1262, 15.4722, 7.2102, 0.5316, 1.0651, 0.0234,
+  1.616, 0.1544, 1.0824, 1.9813, 0.0953, 0.2975, 2.2042, 0.2407, 2.9466
+];
+
+const DEFAULT_DECK_SETTINGS = {
+  algorithm: "fsrs",
+  desiredRetention: 0.90,
+  learningSteps: [1, 10],
+  relearningSteps: [10],
+  newPerDay: 20,
+  reviewsPerDay: 150,
+  newOrder: "random",
+  leechThreshold: 6
+};
+
 let db = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   meta: { createdAt: Date.now(), lastBackupAt: null },
-  decks: {}
+  decks: {},
+  deckSettings: {},
+  dailyStats: {}
 };
 
 let storageBackend = "indexeddb";
 let isPersistentStorage = false;
-let swRegistration = null;
 let saveQueue = Promise.resolve();
 let toastTimer = null;
 let activeDialogResolver = null;
 
 let currentDeckName = null;
-let studyQueue = [];
+let studySession = null;
 let currentCard = null;
 let showingFront = true;
+let undoStack = [];
+let waitingTimerId = null;
 let deckToDelete = null;
+let editingCardRef = null;
+let settingsDeckName = null;
 
 function on(id, event, handler) {
   const el = document.getElementById(id);
   if (el) el.addEventListener(event, handler);
 }
 
-/* ---------------- Utilidades de texto y saneamiento ---------------- */
+/* ---------------- Utilidades de fecha, texto y saneamiento ---------------- */
+
+function getLocalDayKey(ts = Date.now()) {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function getEndOfLocalDay(ts = Date.now()) {
+  const d = new Date(ts);
+  d.setHours(23, 59, 59, 999);
+  return d.getTime();
+}
+
+function clamp(val, min, max) {
+  return Math.min(max, Math.max(min, val));
+}
 
 function normalizeWord(text) {
   return String(text || "").trim().toLowerCase();
@@ -61,9 +104,7 @@ function sanitizeCardHTML(html) {
     }
     const tag = node.tagName.toUpperCase();
     const children = Array.from(node.childNodes).map(cleanNode).join("");
-    if (!allowedTags.has(tag)) {
-      return children;
-    }
+    if (!allowedTags.has(tag)) return children;
     if (tag === "BR") return "<br>";
     const lower = tag.toLowerCase();
     return `<${lower}>${children}</${lower}>`;
@@ -78,6 +119,51 @@ function buildBackHTML(meaning, example) {
     html += `<br><br><i>${escapeHTML(example)}</i>`;
   }
   return html;
+}
+
+function extractMeaningAndExample(card) {
+  if (typeof card.meaning === "string" && card.meaning.trim()) {
+    return {
+      meaning: card.meaning.trim(),
+      example: typeof card.example === "string" ? card.example.trim() : ""
+    };
+  }
+  const doc = new DOMParser().parseFromString(String(card.back || ""), "text/html");
+  const boldEl = doc.body.querySelector("b, strong");
+  const italicEl = doc.body.querySelector("i, em");
+  if (boldEl) {
+    return {
+      meaning: (boldEl.textContent || "").trim(),
+      example: italicEl ? (italicEl.textContent || "").trim() : ""
+    };
+  }
+  return {
+    meaning: stripHTML(card.back),
+    example: ""
+  };
+}
+
+function formatDuration(ms) {
+  const mins = Math.max(1, Math.round(ms / MIN_MS));
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.round(ms / DAY_MS);
+  if (days < 30) return `${days}d`;
+  if (days < 365) {
+    const months = (days / 30).toFixed(1).replace(/\.0$/, "");
+    return `${months}mes`;
+  }
+  const years = (days / 365).toFixed(1).replace(/\.0$/, "");
+  return `${years}a`;
+}
+
+function parseStepsInput(raw, fallback) {
+  const nums = String(raw || "")
+    .split(/[,;\s]+/)
+    .map((x) => Number(x.trim()))
+    .filter((n) => Number.isFinite(n) && n > 0 && n <= 1440);
+  return nums.length > 0 ? nums : [...fallback];
 }
 
 /* ---------------- Persistencia IndexedDB + migración ---------------- */
@@ -140,19 +226,73 @@ async function idbSet(key, value) {
   return withTimeout(setPromise, 1500, "idbSet");
 }
 
+function normalizeDeckSettings(raw) {
+  const s = raw && typeof raw === "object" ? raw : {};
+  return {
+    algorithm: s.algorithm === "sm2" ? "sm2" : "fsrs",
+    desiredRetention: clamp(Number(s.desiredRetention) || 0.90, 0.80, 0.97),
+    learningSteps: Array.isArray(s.learningSteps) && s.learningSteps.length
+      ? s.learningSteps.map((n) => Math.max(1, Number(n) || 1))
+      : [...DEFAULT_DECK_SETTINGS.learningSteps],
+    relearningSteps: Array.isArray(s.relearningSteps) && s.relearningSteps.length
+      ? s.relearningSteps.map((n) => Math.max(1, Number(n) || 10))
+      : [...DEFAULT_DECK_SETTINGS.relearningSteps],
+    newPerDay: Number.isFinite(Number(s.newPerDay)) ? clamp(Number(s.newPerDay), 0, 999) : 20,
+    reviewsPerDay: Number.isFinite(Number(s.reviewsPerDay)) ? clamp(Number(s.reviewsPerDay), 0, 9999) : 150,
+    newOrder: s.newOrder === "sequential" ? "sequential" : "random",
+    leechThreshold: Number.isFinite(Number(s.leechThreshold)) ? clamp(Number(s.leechThreshold), 2, 50) : 6
+  };
+}
+
 function normalizeCard(card, fallbackIdx = 0) {
   if (!card || typeof card !== "object") return null;
   const front = String(card.front ?? "").trim();
   const back = String(card.back ?? "").trim();
   if (!front || !back) return null;
+
+  const reps = Number.isFinite(Number(card.reps)) ? Math.max(0, Number(card.reps)) : 0;
+  const interval = Number.isFinite(Number(card.interval)) ? Math.max(0, Number(card.interval)) : 0;
+  const ease = Number.isFinite(Number(card.ease)) ? clamp(Number(card.ease), 1.3, 3.5) : 2.5;
+  const due = Number.isFinite(Number(card.due)) ? Number(card.due) : Date.now();
+
+  let state = card.state;
+  if (!["new", "learning", "review", "relearning"].includes(state)) {
+    if (reps === 0) state = "new";
+    else if (interval < 1) state = "learning";
+    else state = "review";
+  }
+
+  const stability = Number.isFinite(Number(card.stability)) && Number(card.stability) > 0
+    ? Number(card.stability)
+    : (state === "review" ? Math.max(1, interval) : 0);
+
+  const difficulty = Number.isFinite(Number(card.difficulty)) && Number(card.difficulty) > 0
+    ? clamp(Number(card.difficulty), 1, 10)
+    : clamp(10 - (ease - 1.3) * 3.5, 2, 9);
+
+  const extracted = extractMeaningAndExample({ back, meaning: card.meaning, example: card.example });
+
   return {
     id: String(card.id || `card_${Date.now()}_${fallbackIdx}_${Math.random().toString(36).slice(2, 6)}`),
     front,
     back,
-    reps: Number.isFinite(Number(card.reps)) ? Number(card.reps) : 0,
-    interval: Number.isFinite(Number(card.interval)) ? Number(card.interval) : 0,
-    ease: Number.isFinite(Number(card.ease)) ? Math.max(1.3, Number(card.ease)) : 2.5,
-    due: Number.isFinite(Number(card.due)) ? Number(card.due) : Date.now()
+    meaning: extracted.meaning,
+    example: extracted.example,
+    state,
+    stepIndex: Number.isFinite(Number(card.stepIndex)) ? Math.max(0, Number(card.stepIndex)) : 0,
+    reps,
+    lapses: Number.isFinite(Number(card.lapses)) ? Math.max(0, Number(card.lapses)) : 0,
+    interval,
+    prevInterval: Number.isFinite(Number(card.prevInterval)) ? Math.max(0, Number(card.prevInterval)) : interval,
+    ease,
+    stability,
+    difficulty,
+    lastReview: Number.isFinite(Number(card.lastReview))
+      ? Number(card.lastReview)
+      : (state === "review" ? due - interval * DAY_MS : null),
+    due,
+    suspended: Boolean(card.suspended),
+    buriedUntil: Number.isFinite(Number(card.buriedUntil)) ? Number(card.buriedUntil) : 0
   };
 }
 
@@ -161,22 +301,58 @@ function normalizeDatabase(raw) {
   if (!raw.decks || typeof raw.decks !== "object" || Array.isArray(raw.decks)) return null;
 
   const cleanDecks = {};
+  const cleanSettings = {};
   for (const [deckName, cards] of Object.entries(raw.decks)) {
     const cleanName = String(deckName || "").trim();
     if (!cleanName || !Array.isArray(cards)) continue;
-    cleanDecks[cleanName] = cards
-      .map((c, idx) => normalizeCard(c, idx))
-      .filter(Boolean);
+    cleanDecks[cleanName] = cards.map((c, idx) => normalizeCard(c, idx)).filter(Boolean);
+    cleanSettings[cleanName] = normalizeDeckSettings(raw.deckSettings?.[cleanName] || raw.deckSettings?.[deckName]);
+  }
+
+  const cleanDailyStats = {};
+  if (raw.dailyStats && typeof raw.dailyStats === "object" && !Array.isArray(raw.dailyStats)) {
+    const keys = Object.keys(raw.dailyStats).sort().slice(-120);
+    for (const day of keys) {
+      if (raw.dailyStats[day] && typeof raw.dailyStats[day] === "object") {
+        cleanDailyStats[day] = raw.dailyStats[day];
+      }
+    }
   }
 
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     meta: {
       createdAt: raw.meta?.createdAt || Date.now(),
       lastBackupAt: raw.meta?.lastBackupAt || null
     },
-    decks: cleanDecks
+    decks: cleanDecks,
+    deckSettings: cleanSettings,
+    dailyStats: cleanDailyStats
   };
+}
+
+function getDeckSettings(deckName) {
+  if (!db.deckSettings) db.deckSettings = {};
+  if (!db.deckSettings[deckName]) {
+    db.deckSettings[deckName] = normalizeDeckSettings();
+  }
+  return db.deckSettings[deckName];
+}
+
+function getTodayDeckStats(deckName, dayKey = getLocalDayKey()) {
+  if (!db.dailyStats) db.dailyStats = {};
+  if (!db.dailyStats[dayKey]) db.dailyStats[dayKey] = {};
+  if (!db.dailyStats[dayKey][deckName]) {
+    db.dailyStats[dayKey][deckName] = {
+      newStudied: 0,
+      reviewed: 0,
+      again: 0,
+      hard: 0,
+      good: 0,
+      easy: 0
+    };
+  }
+  return db.dailyStats[dayKey][deckName];
 }
 
 function requestPersistentStorage() {
@@ -206,7 +382,7 @@ function hydrateSyncFromLocalStorage() {
       return true;
     }
   } catch {
-    // Ignorar errores de parseo en caché inicial
+    // Ignorar errores de parseo inicial
   }
   return false;
 }
@@ -223,7 +399,6 @@ async function initDatabase() {
       return;
     }
 
-    // Migrar datos previos desde localStorage si existen
     const rawLegacy = localStorage.getItem(LEGACY_STORAGE_KEY);
     if (rawLegacy) {
       const parsedLegacy = normalizeDatabase(JSON.parse(rawLegacy));
@@ -236,22 +411,20 @@ async function initDatabase() {
       }
     }
 
-    db = {
-      schemaVersion: 1,
+    db = normalizeDatabase({
       meta: { createdAt: Date.now(), lastBackupAt: null },
       decks: { "Alemán B1": [] }
-    };
+    });
     await idbSet(IDB_KEY, db);
     storageBackend = "indexeddb";
   } catch (err) {
     console.warn("IndexedDB no disponible, usando localStorage:", err);
     storageBackend = "localstorage";
     if (hydrateSyncFromLocalStorage()) return;
-    db = {
-      schemaVersion: 1,
+    db = normalizeDatabase({
       meta: { createdAt: Date.now(), lastBackupAt: null },
       decks: { "Alemán B1": [] }
-    };
+    });
     saveDatabase();
   }
 }
@@ -274,6 +447,267 @@ function saveDatabase(data = db) {
       showToast("Error al guardar datos localmente", "error");
     });
   return saveQueue;
+}
+
+/* ---------------- Motor SRS: FSRS + SM-2 mejorado ---------------- */
+
+function fsrsInitStability(grade) {
+  return FSRS_W[clamp(grade - 1, 0, 3)];
+}
+
+function fsrsInitDifficulty(grade) {
+  return clamp(FSRS_W[4] - Math.exp(FSRS_W[5] * (grade - 1)) + 1, 1, 10);
+}
+
+function fsrsRetrievability(elapsedDays, stability) {
+  if (!stability || stability <= 0) return 0.9;
+  return Math.pow(1 + (19 / 81) * (Math.max(0, elapsedDays) / stability), -0.5);
+}
+
+function fsrsInterval(stability, desiredRetention) {
+  const r = clamp(desiredRetention || 0.90, 0.80, 0.97);
+  const raw = (81 / 19) * stability * (Math.pow(r, -2) - 1);
+  return Math.max(1, Math.round(raw));
+}
+
+function fsrsNextDifficulty(d, grade) {
+  const d0Good = fsrsInitDifficulty(3);
+  const next = d - FSRS_W[6] * (grade - 3);
+  return clamp(FSRS_W[7] * d0Good + (1 - FSRS_W[7]) * next, 1, 10);
+}
+
+function fsrsRecallStability(d, s, r, grade) {
+  const hardPenalty = grade === 2 ? FSRS_W[15] : 1;
+  const easyBonus = grade === 4 ? FSRS_W[16] : 1;
+  const factor =
+    Math.exp(FSRS_W[8]) *
+    (11 - d) *
+    Math.pow(Math.max(0.1, s), -FSRS_W[9]) *
+    (Math.exp(FSRS_W[10] * (1 - r)) - 1) *
+    hardPenalty *
+    easyBonus;
+  return Math.max(0.1, s * (1 + factor));
+}
+
+function fsrsForgetStability(d, s, r) {
+  const sNew =
+    FSRS_W[11] *
+    Math.pow(d, -FSRS_W[12]) *
+    (Math.pow(Math.max(0.1, s) + 1, FSRS_W[13]) - 1) *
+    Math.exp(FSRS_W[14] * (1 - r));
+  return clamp(sNew, 0.1, Math.max(0.1, s));
+}
+
+function computeNextSchedule(card, rate, settings, now = Date.now()) {
+  const s = normalizeDeckSettings(settings);
+  const isFSRS = s.algorithm === "fsrs";
+  const gradeMap = { again: 1, hard: 2, good: 3, easy: 4 };
+  const grade = gradeMap[rate];
+
+  const next = {
+    state: card.state || "new",
+    stepIndex: card.stepIndex || 0,
+    reps: (card.reps || 0) + 1,
+    lapses: card.lapses || 0,
+    interval: card.interval || 0,
+    prevInterval: card.prevInterval || card.interval || 0,
+    ease: card.ease || 2.5,
+    stability: card.stability || 0,
+    difficulty: card.difficulty || 5,
+    lastReview: now,
+    due: now
+  };
+
+  // 1) Tarjetas Nuevas o en Aprendizaje inicial
+  if (next.state === "new" || next.state === "learning") {
+    const steps = s.learningSteps;
+    const stepIdx = next.state === "new" ? 0 : clamp(next.stepIndex, 0, steps.length - 1);
+
+    if (rate === "again") {
+      next.state = "learning";
+      next.stepIndex = 0;
+      const mins = steps[0];
+      next.interval = mins / 1440;
+      next.due = now + mins * MIN_MS;
+      if (isFSRS && card.state === "new") {
+        next.stability = fsrsInitStability(1);
+        next.difficulty = fsrsInitDifficulty(1);
+      }
+      return { next, label: formatDuration(mins * MIN_MS) };
+    }
+
+    if (rate === "hard") {
+      next.state = "learning";
+      next.stepIndex = stepIdx;
+      const mins = stepIdx === 0 && steps.length > 1
+        ? Math.round((steps[0] + steps[1]) / 2)
+        : steps[stepIdx];
+      next.interval = mins / 1440;
+      next.due = now + mins * MIN_MS;
+      if (isFSRS && card.state === "new") {
+        next.stability = fsrsInitStability(2);
+        next.difficulty = fsrsInitDifficulty(2);
+      }
+      return { next, label: formatDuration(mins * MIN_MS) };
+    }
+
+    if (rate === "good") {
+      if (stepIdx + 1 < steps.length) {
+        next.state = "learning";
+        next.stepIndex = stepIdx + 1;
+        const mins = steps[next.stepIndex];
+        next.interval = mins / 1440;
+        next.due = now + mins * MIN_MS;
+        return { next, label: formatDuration(mins * MIN_MS) };
+      }
+      // Graduación a Repaso
+      next.state = "review";
+      next.stepIndex = 0;
+      if (isFSRS) {
+        const initS = card.stability > 0 ? Math.max(card.stability, fsrsInitStability(3)) : fsrsInitStability(3);
+        const initD = card.state === "new" ? fsrsInitDifficulty(3) : next.difficulty;
+        next.stability = initS;
+        next.difficulty = initD;
+        next.interval = Math.max(1, fsrsInterval(initS, s.desiredRetention));
+      } else {
+        next.interval = 1;
+      }
+      next.prevInterval = next.interval;
+      next.due = now + next.interval * DAY_MS;
+      return { next, label: formatDuration(next.interval * DAY_MS) };
+    }
+
+    // Easy: graduación inmediata
+    next.state = "review";
+    next.stepIndex = 0;
+    if (isFSRS) {
+      const initS = fsrsInitStability(4);
+      next.stability = initS;
+      next.difficulty = fsrsInitDifficulty(4);
+      next.interval = Math.max(2, fsrsInterval(initS, s.desiredRetention));
+    } else {
+      next.interval = 4;
+    }
+    next.prevInterval = next.interval;
+    next.due = now + next.interval * DAY_MS;
+    return { next, label: formatDuration(next.interval * DAY_MS) };
+  }
+
+  // 2) Tarjetas en Reaprendizaje tras un fallo
+  if (next.state === "relearning") {
+    const steps = s.relearningSteps;
+    const stepIdx = clamp(next.stepIndex, 0, steps.length - 1);
+
+    if (rate === "again") {
+      next.state = "relearning";
+      next.stepIndex = 0;
+      const mins = steps[0];
+      next.due = now + mins * MIN_MS;
+      return { next, label: formatDuration(mins * MIN_MS) };
+    }
+
+    if (rate === "hard") {
+      next.state = "relearning";
+      next.stepIndex = stepIdx;
+      const mins = steps[stepIdx];
+      next.due = now + mins * MIN_MS;
+      return { next, label: formatDuration(mins * MIN_MS) };
+    }
+
+    if (rate === "good") {
+      if (stepIdx + 1 < steps.length) {
+        next.state = "relearning";
+        next.stepIndex = stepIdx + 1;
+        const mins = steps[next.stepIndex];
+        next.due = now + mins * MIN_MS;
+        return { next, label: formatDuration(mins * MIN_MS) };
+      }
+      next.state = "review";
+      next.stepIndex = 0;
+      if (isFSRS) {
+        next.interval = Math.max(1, fsrsInterval(Math.max(0.5, next.stability), s.desiredRetention));
+      } else {
+        next.interval = Math.max(1, Math.round((card.prevInterval || 2) * 0.5));
+      }
+      next.prevInterval = next.interval;
+      next.due = now + next.interval * DAY_MS;
+      return { next, label: formatDuration(next.interval * DAY_MS) };
+    }
+
+    // Easy desde reaprendizaje
+    next.state = "review";
+    next.stepIndex = 0;
+    const baseGood = isFSRS
+      ? Math.max(1, fsrsInterval(Math.max(0.5, next.stability), s.desiredRetention))
+      : Math.max(1, Math.round((card.prevInterval || 2) * 0.5));
+    next.interval = Math.max(2, baseGood + 1);
+    next.prevInterval = next.interval;
+    next.due = now + next.interval * DAY_MS;
+    return { next, label: formatDuration(next.interval * DAY_MS) };
+  }
+
+  // 3) Tarjetas en Repaso maduro/joven
+  const curIvl = Math.max(1, card.interval || 1);
+  if (rate === "again") {
+    next.lapses += 1;
+    next.prevInterval = curIvl;
+    if (isFSRS) {
+      const elapsed = card.lastReview ? Math.max(0, (now - card.lastReview) / DAY_MS) : curIvl;
+      const r = fsrsRetrievability(elapsed, Math.max(0.5, next.stability || curIvl));
+      next.stability = fsrsForgetStability(next.difficulty, Math.max(0.5, next.stability || curIvl), r);
+      next.difficulty = fsrsNextDifficulty(next.difficulty, 1);
+    } else {
+      next.ease = Math.max(1.3, next.ease - 0.2);
+    }
+    const mins = s.relearningSteps[0];
+    next.state = "relearning";
+    next.stepIndex = 0;
+    next.interval = mins / 1440;
+    next.due = now + mins * MIN_MS;
+    return { next, label: formatDuration(mins * MIN_MS) };
+  }
+
+  if (isFSRS) {
+    const elapsed = card.lastReview ? Math.max(0.1, (now - card.lastReview) / DAY_MS) : curIvl;
+    const baseS = Math.max(0.5, next.stability || curIvl);
+    const r = fsrsRetrievability(elapsed, baseS);
+
+    const hardS = fsrsRecallStability(next.difficulty, baseS, r, 2);
+    const goodS = fsrsRecallStability(next.difficulty, baseS, r, 3);
+    const easyS = fsrsRecallStability(next.difficulty, baseS, r, 4);
+
+    const hardIvl = Math.max(1, fsrsInterval(hardS, s.desiredRetention));
+    const goodIvl = Math.max(hardIvl + 1, fsrsInterval(goodS, s.desiredRetention));
+    const easyIvl = Math.max(goodIvl + 1, fsrsInterval(easyS, s.desiredRetention));
+
+    next.difficulty = fsrsNextDifficulty(next.difficulty, grade);
+    if (rate === "hard") {
+      next.stability = hardS;
+      next.interval = hardIvl;
+    } else if (rate === "good") {
+      next.stability = goodS;
+      next.interval = goodIvl;
+    } else {
+      next.stability = easyS;
+      next.interval = easyIvl;
+    }
+  } else {
+    if (rate === "hard") {
+      next.ease = Math.max(1.3, next.ease - 0.15);
+      next.interval = Math.max(curIvl + 1, Math.round(curIvl * 1.2));
+    } else if (rate === "good") {
+      next.interval = Math.max(curIvl + 1, Math.round(curIvl * next.ease));
+    } else {
+      next.ease = Math.min(3.5, next.ease + 0.15);
+      next.interval = Math.max(curIvl + 2, Math.round(curIvl * next.ease * 1.3));
+    }
+  }
+
+  next.state = "review";
+  next.stepIndex = 0;
+  next.prevInterval = next.interval;
+  next.due = now + next.interval * DAY_MS;
+  return { next, label: formatDuration(next.interval * DAY_MS) };
 }
 
 /* ---------------- Notificaciones Toast y Diálogos in-app ---------------- */
@@ -370,19 +804,44 @@ window.addEventListener("offline", () => {
 
 /* ---------------- Conteos y render de mazos ---------------- */
 
-function getDeckCounts(cards) {
-  const now = Date.now();
-  let newCount = 0;
+function isCardBuried(card, now = Date.now()) {
+  return Boolean(card.buriedUntil && card.buriedUntil > now);
+}
+
+function getDeckCounts(deckName, ignoreLimits = false, now = Date.now()) {
+  const cards = db.decks[deckName] || [];
+  const settings = getDeckSettings(deckName);
+  const today = getTodayDeckStats(deckName);
+
+  let rawNew = 0;
   let learnCount = 0;
-  let reviewCount = 0;
+  let rawReview = 0;
+
   for (const c of cards) {
-    if (!c.reps || c.reps === 0) newCount++;
-    else if ((c.due || 0) <= now) {
-      if ((c.interval || 0) < 1) learnCount++;
-      else reviewCount++;
+    if (c.suspended || isCardBuried(c, now)) continue;
+    if (c.state === "new") {
+      rawNew++;
+    } else if (c.state === "learning" || c.state === "relearning") {
+      if ((c.due || 0) <= now + 20 * MIN_MS) learnCount++;
+    } else if ((c.due || 0) <= now) {
+      rawReview++;
     }
   }
-  return { newCount, learnCount, reviewCount };
+
+  const newCap = !ignoreLimits && settings.newPerDay > 0
+    ? Math.max(0, settings.newPerDay - (today.newStudied || 0))
+    : rawNew;
+  const revCap = !ignoreLimits && settings.reviewsPerDay > 0
+    ? Math.max(0, settings.reviewsPerDay - (today.reviewed || 0))
+    : rawReview;
+
+  return {
+    newCount: Math.min(rawNew, newCap),
+    learnCount,
+    reviewCount: Math.min(rawReview, revCap),
+    rawNew,
+    rawReview
+  };
 }
 
 function renderDecks() {
@@ -402,38 +861,51 @@ function renderDecks() {
 
   deckNames.forEach((name) => {
     const cards = db.decks[name] || [];
-    const { newCount, learnCount, reviewCount } = getDeckCounts(cards);
+    const settings = getDeckSettings(name);
+    const { newCount, learnCount, reviewCount } = getDeckCounts(name);
 
     const cardEl = document.createElement("div");
     cardEl.className = "deck-card";
     cardEl.innerHTML = `
       <div class="deck-info">
         <div class="deck-title">${escapeHTML(name)}</div>
-        <div class="deck-subtitle">${cards.length} ${cards.length === 1 ? "tarjeta" : "tarjetas"} en total</div>
+        <div class="deck-subtitle">
+          <span>${cards.length} ${cards.length === 1 ? "tarjeta" : "tarjetas"}</span>
+          <span class="deck-algo-tag">${settings.algorithm.toUpperCase()}</span>
+        </div>
       </div>
       <div class="deck-right">
         <span class="deck-count ${newCount > 0 ? "has-new" : ""}">${newCount}</span>
         <span class="deck-count ${learnCount > 0 ? "has-learn" : ""}">${learnCount}</span>
         <span class="deck-count ${reviewCount > 0 ? "has-review" : ""}">${reviewCount}</span>
-        <button type="button" class="delete-deck-btn" title="Eliminar mazo" aria-label="Eliminar ${escapeHTML(name)}">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="3 6 5 6 21 6"></polyline>
-            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
-            <path d="M10 11v6"></path>
-            <path d="M14 11v6"></path>
-            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
-          </svg>
-        </button>
+        <div class="deck-actions-inline">
+          <button type="button" class="deck-icon-action settings-deck-btn" title="Opciones del mazo" aria-label="Opciones de ${escapeHTML(name)}">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1 1.44 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </button>
+          <button type="button" class="deck-icon-action delete-deck-btn" title="Eliminar mazo" aria-label="Eliminar ${escapeHTML(name)}">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+              <path d="M10 11v6"></path>
+              <path d="M14 11v6"></path>
+              <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+            </svg>
+          </button>
+        </div>
       </div>`;
 
-    cardEl.addEventListener("click", () => startStudy(name));
-    const delBtn = cardEl.querySelector(".delete-deck-btn");
-    if (delBtn) {
-      delBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        openDeleteDeckModal(name);
-      });
-    }
+    cardEl.addEventListener("click", () => startStudy(name, false));
+    cardEl.querySelector(".settings-deck-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openDeckSettingsModal(name);
+    });
+    cardEl.querySelector(".delete-deck-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openDeleteDeckModal(name);
+    });
     deckListEl.appendChild(cardEl);
   });
 }
@@ -513,6 +985,123 @@ function populateDeckSelect(selectId, preferredDeck = null) {
   if (preferredDeck && db.decks[preferredDeck]) select.value = preferredDeck;
 }
 
+/* ---------------- Opciones del mazo ---------------- */
+
+function syncRetentionVisibility() {
+  const algo = document.getElementById("settings-algorithm")?.value;
+  const group = document.getElementById("settings-retention-group");
+  if (group) group.classList.toggle("hidden", algo !== "fsrs");
+}
+
+on("settings-algorithm", "change", syncRetentionVisibility);
+
+function openDeckSettingsModal(deckName) {
+  settingsDeckName = deckName;
+  const s = getDeckSettings(deckName);
+  const cards = db.decks[deckName] || [];
+  const now = Date.now();
+  const hiddenCount = cards.filter((c) => c.suspended || isCardBuried(c, now)).length;
+
+  document.getElementById("settings-deck-name").value = deckName;
+  document.getElementById("settings-algorithm").value = s.algorithm;
+  document.getElementById("settings-retention").value = s.desiredRetention.toFixed(2);
+  document.getElementById("settings-new-limit").value = s.newPerDay;
+  document.getElementById("settings-review-limit").value = s.reviewsPerDay;
+  document.getElementById("settings-learning-steps").value = s.learningSteps.join(", ");
+  document.getElementById("settings-relearning-steps").value = s.relearningSteps.join(", ");
+  document.getElementById("settings-new-order").value = s.newOrder;
+
+  const hiddenBox = document.getElementById("settings-hidden-cards-box");
+  const hiddenText = document.getElementById("settings-hidden-cards-text");
+  if (hiddenCount > 0) {
+    hiddenText.textContent = `${hiddenCount} ${hiddenCount === 1 ? "tarjeta suspendida o enterrada" : "tarjetas suspendidas o enterradas"}`;
+    hiddenBox.classList.remove("hidden");
+  } else {
+    hiddenBox.classList.add("hidden");
+  }
+
+  syncRetentionVisibility();
+  openModal("deck-settings-modal");
+}
+
+on("settings-unhide-btn", "click", () => {
+  if (!settingsDeckName || !db.decks[settingsDeckName]) return;
+  let restored = 0;
+  for (const c of db.decks[settingsDeckName]) {
+    if (c.suspended || c.buriedUntil) {
+      c.suspended = false;
+      c.buriedUntil = 0;
+      restored++;
+    }
+  }
+  saveDatabase();
+  renderDecks();
+  document.getElementById("settings-hidden-cards-box").classList.add("hidden");
+  showToast(`${restored} ${restored === 1 ? "tarjeta reactivada" : "tarjetas reactivadas"}`, "success");
+});
+
+on("deck-settings-form", "submit", async (e) => {
+  e.preventDefault();
+  if (!settingsDeckName || !db.decks[settingsDeckName]) return;
+
+  const newName = document.getElementById("settings-deck-name").value.trim();
+  if (!newName) {
+    await showAlert("El nombre del mazo no puede estar vacío.", "Nombre requerido");
+    return;
+  }
+
+  if (newName !== settingsDeckName) {
+    const conflict = Object.keys(db.decks).find(
+      (d) => d !== settingsDeckName && d.toLowerCase() === newName.toLowerCase()
+    );
+    if (conflict) {
+      await showAlert(`Ya existe otro mazo llamado "${conflict}".`, "Nombre duplicado");
+      return;
+    }
+  }
+
+  const nextSettings = normalizeDeckSettings({
+    algorithm: document.getElementById("settings-algorithm").value,
+    desiredRetention: Number(document.getElementById("settings-retention").value),
+    newPerDay: Number(document.getElementById("settings-new-limit").value),
+    reviewsPerDay: Number(document.getElementById("settings-review-limit").value),
+    learningSteps: parseStepsInput(document.getElementById("settings-learning-steps").value, [1, 10]),
+    relearningSteps: parseStepsInput(document.getElementById("settings-relearning-steps").value, [10]),
+    newOrder: document.getElementById("settings-new-order").value
+  });
+
+  if (newName !== settingsDeckName) {
+    const newDecks = {};
+    const newAllSettings = {};
+    for (const k of Object.keys(db.decks)) {
+      if (k === settingsDeckName) {
+        newDecks[newName] = db.decks[k];
+        newAllSettings[newName] = nextSettings;
+      } else {
+        newDecks[k] = db.decks[k];
+        newAllSettings[k] = getDeckSettings(k);
+      }
+    }
+    db.decks = newDecks;
+    db.deckSettings = newAllSettings;
+
+    for (const dayStats of Object.values(db.dailyStats || {})) {
+      if (dayStats[settingsDeckName]) {
+        dayStats[newName] = dayStats[settingsDeckName];
+        delete dayStats[settingsDeckName];
+      }
+    }
+    if (currentDeckName === settingsDeckName) currentDeckName = newName;
+  } else {
+    db.deckSettings[settingsDeckName] = nextSettings;
+  }
+
+  await saveDatabase();
+  renderDecks();
+  closeModal("deck-settings-modal");
+  showToast("Opciones guardadas", "success");
+});
+
 /* ---------------- Crear y eliminar mazos ---------------- */
 
 on("new-deck-btn", "click", () => {
@@ -533,6 +1122,7 @@ on("new-deck-form", "submit", async (e) => {
     return;
   }
   db.decks[name] = [];
+  db.deckSettings[name] = normalizeDeckSettings();
   saveDatabase();
   renderDecks();
   closeModal("new-deck-modal");
@@ -553,6 +1143,7 @@ on("confirm-delete-deck-btn", "click", () => {
   if (!deckToDelete) return;
   const deletedName = deckToDelete;
   delete db.decks[deckToDelete];
+  if (db.deckSettings) delete db.deckSettings[deckToDelete];
   saveDatabase();
   deckToDelete = null;
   renderDecks();
@@ -560,10 +1151,10 @@ on("confirm-delete-deck-btn", "click", () => {
   showToast(`Mazo "${deletedName}" eliminado`);
 });
 
-/* ---------------- Añadir palabra manualmente ---------------- */
+/* ---------------- Añadir y editar palabra ---------------- */
 
 function checkDuplicateWord() {
-  const deckName = document.getElementById("word-deck-select")?.value;
+  const deckName = editingCardRef ? editingCardRef.deckName : document.getElementById("word-deck-select")?.value;
   const frontVal = document.getElementById("word-front-input")?.value;
   const warningEl = document.getElementById("duplicate-warning");
   const normFront = normalizeWord(frontVal);
@@ -573,7 +1164,9 @@ function checkDuplicateWord() {
     warningEl.classList.add("hidden");
     return null;
   }
-  const found = db.decks[deckName].find((card) => normalizeWord(card.front) === normFront);
+  const found = db.decks[deckName].find(
+    (card) => normalizeWord(card.front) === normFront && (!editingCardRef || card.id !== editingCardRef.card.id)
+  );
   if (found) {
     warningEl.innerHTML = `⚠️ Esta palabra ya existe en <strong>${escapeHTML(deckName)}</strong>:<br>«${escapeHTML(stripHTML(found.back))}»`;
     warningEl.classList.remove("hidden");
@@ -598,6 +1191,10 @@ on("add-word-btn", "click", async () => {
     await showAlert("Primero crea un mazo pulsando '+ Nuevo Mazo'.", "Sin mazos");
     return;
   }
+  editingCardRef = null;
+  document.getElementById("add-word-title").textContent = "Añadir palabra";
+  document.getElementById("word-deck-group").classList.remove("hidden");
+  document.getElementById("save-word-next-btn").classList.remove("hidden");
   populateDeckSelect("word-deck-select", currentDeckName);
   document.getElementById("word-front-input").value = "";
   document.getElementById("word-meaning-input").value = "";
@@ -608,8 +1205,26 @@ on("add-word-btn", "click", async () => {
   setTimeout(() => document.getElementById("word-front-input")?.focus(), 60);
 });
 
+function openEditCurrentCardModal() {
+  if (!currentCard || !currentDeckName) return;
+  editingCardRef = { deckName: currentDeckName, card: currentCard };
+  const { meaning, example } = extractMeaningAndExample(currentCard);
+  document.getElementById("add-word-title").textContent = "Editar tarjeta";
+  document.getElementById("word-deck-group").classList.add("hidden");
+  document.getElementById("save-word-next-btn").classList.add("hidden");
+  document.getElementById("word-front-input").value = currentCard.front;
+  document.getElementById("word-meaning-input").value = meaning;
+  document.getElementById("word-example-input").value = example;
+  document.getElementById("duplicate-warning")?.classList.add("hidden");
+  document.getElementById("word-saved-toast")?.classList.add("hidden");
+  openModal("add-word-modal");
+  setTimeout(() => document.getElementById("word-front-input")?.focus(), 60);
+}
+
+on("edit-card-btn", "click", openEditCurrentCardModal);
+
 async function handleSaveWord(keepOpen) {
-  const deckName = document.getElementById("word-deck-select").value;
+  const deckName = editingCardRef ? editingCardRef.deckName : document.getElementById("word-deck-select").value;
   const front = document.getElementById("word-front-input").value.trim();
   const meaning = document.getElementById("word-meaning-input").value.trim();
   const example = document.getElementById("word-example-input").value.trim();
@@ -622,22 +1237,43 @@ async function handleSaveWord(keepOpen) {
   const duplicate = checkDuplicateWord();
   if (duplicate) {
     const proceed = await showConfirm(
-      `La palabra "${front}" ya está en "${deckName}". ¿Quieres añadirla de todas formas?`,
+      `La palabra "${front}" ya está en "${deckName}". ¿Quieres guardarla de todas formas?`,
       "Palabra duplicada",
-      "Añadir igual"
+      "Guardar igual"
     );
     if (!proceed) return;
   }
 
-  db.decks[deckName].push({
-    id: `card_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    front,
-    back: buildBackHTML(meaning, example),
-    reps: 0,
-    interval: 0,
-    ease: 2.5,
-    due: Date.now()
-  });
+  if (editingCardRef) {
+    const card = editingCardRef.card;
+    card.front = front;
+    card.meaning = meaning;
+    card.example = example;
+    card.back = buildBackHTML(meaning, example);
+    editingCardRef = null;
+    saveDatabase();
+    closeModal("add-word-modal");
+    renderCurrentCardText();
+    showToast("Tarjeta actualizada", "success");
+    return;
+  }
+
+  db.decks[deckName].push(
+    normalizeCard({
+      id: `card_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      front,
+      back: buildBackHTML(meaning, example),
+      meaning,
+      example,
+      state: "new",
+      stepIndex: 0,
+      reps: 0,
+      lapses: 0,
+      interval: 0,
+      ease: 2.5,
+      due: Date.now()
+    })
+  );
 
   saveDatabase();
   renderDecks();
@@ -671,6 +1307,7 @@ on("menu-import-csv", "click", () => {
   toggleDropdown(false);
   if (Object.keys(db.decks).length === 0) {
     db.decks["Alemán B1"] = [];
+    db.deckSettings["Alemán B1"] = normalizeDeckSettings();
     saveDatabase();
     renderDecks();
   }
@@ -766,15 +1403,22 @@ on("confirm-import-csv-btn", "click", async () => {
         return;
       }
       existingSet.add(norm);
-      db.decks[deckName].push({
-        id: `csv_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
-        front,
-        back: buildBackHTML(meaning, example),
-        reps: 0,
-        interval: 0,
-        ease: 2.5,
-        due: Date.now()
-      });
+      db.decks[deckName].push(
+        normalizeCard({
+          id: `csv_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+          front,
+          back: buildBackHTML(meaning, example),
+          meaning,
+          example,
+          state: "new",
+          stepIndex: 0,
+          reps: 0,
+          lapses: 0,
+          interval: 0,
+          ease: 2.5,
+          due: Date.now()
+        })
+      );
       added++;
     });
 
@@ -801,7 +1445,6 @@ on("menu-export-json", "click", async () => {
   const payload = JSON.stringify(db, null, 2);
   const blob = new Blob([payload], { type: "application/json" });
 
-  // En iOS PWA standalone, navigator.share permite guardar directo en Archivos/iCloud
   try {
     if (typeof File === "function" && navigator.canShare) {
       const file = new File([blob], filename, { type: "application/json" });
@@ -818,7 +1461,6 @@ on("menu-export-json", "click", async () => {
     if (err && err.name === "AbortError") return;
   }
 
-  // Fallback compatible con Safari iOS y escritorio
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -872,6 +1514,7 @@ on("json-file-input", "change", () => {
         for (const [name, cards] of Object.entries(parsed.decks)) {
           if (!db.decks[name]) {
             db.decks[name] = cards;
+            db.deckSettings[name] = parsed.deckSettings[name] || normalizeDeckSettings();
           } else {
             const existing = new Set(db.decks[name].map((c) => normalizeWord(c.front)));
             for (const c of cards) {
@@ -919,15 +1562,82 @@ on("menu-storage-info", "click", async () => {
   await showAlert(lines.join("\n"), "Estado offline y datos");
 });
 
-/* ---------------- Modo estudio ---------------- */
+/* ---------------- Sesión de estudio inteligente ---------------- */
 
-function startStudy(deckName) {
+function shuffleArray(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function clearWaitingTimer() {
+  if (waitingTimerId) {
+    clearInterval(waitingTimerId);
+    waitingTimerId = null;
+  }
+}
+
+function startStudy(deckName, ignoreLimits = false) {
+  clearWaitingTimer();
   currentDeckName = deckName;
+  undoStack = [];
+  updateUndoButton();
+
   const now = Date.now();
-  studyQueue = (db.decks[deckName] || []).filter((c) => !c.reps || c.reps === 0 || (c.due || 0) <= now);
+  const cards = db.decks[deckName] || [];
+  const settings = getDeckSettings(deckName);
+  const today = getTodayDeckStats(deckName);
+
+  // Limpiar tarjetas enterradas de días anteriores
+  for (const c of cards) {
+    if (c.buriedUntil && c.buriedUntil <= now) c.buriedUntil = 0;
+  }
+
+  const activeCards = cards.filter((c) => !c.suspended && !isCardBuried(c, now));
+  const learningQueue = activeCards
+    .filter((c) => c.state === "learning" || c.state === "relearning")
+    .sort((a, b) => (a.due || 0) - (b.due || 0));
+
+  let reviewQueue = activeCards
+    .filter((c) => c.state === "review" && (c.due || 0) <= now)
+    .sort((a, b) => (a.due || 0) - (b.due || 0));
+
+  let newQueue = activeCards.filter((c) => c.state === "new");
+  if (settings.newOrder === "random") shuffleArray(newQueue);
+
+  if (!ignoreLimits) {
+    if (settings.reviewsPerDay > 0) {
+      const remReviews = Math.max(0, settings.reviewsPerDay - (today.reviewed || 0));
+      reviewQueue = reviewQueue.slice(0, remReviews);
+    }
+    if (settings.newPerDay > 0) {
+      const remNew = Math.max(0, settings.newPerDay - (today.newStudied || 0));
+      newQueue = newQueue.slice(0, remNew);
+    }
+  }
+
+  const totalInitial = learningQueue.length + reviewQueue.length + newQueue.length;
+  studySession = {
+    deckName,
+    ignoreLimits,
+    totalInitial: Math.max(1, totalInitial),
+    completedCount: 0,
+    learningQueue,
+    reviewQueue,
+    newQueue,
+    interleaveCounter: 0
+  };
+
   document.getElementById("header-title").textContent = deckName;
   document.getElementById("back-btn").classList.remove("hidden");
   document.getElementById("menu-wrapper").classList.add("hidden");
+  document.getElementById("study-header-actions").classList.remove("hidden");
+  document.getElementById("study-algo-pill").textContent =
+    settings.algorithm === "fsrs"
+      ? `FSRS ${Math.round(settings.desiredRetention * 100)}%`
+      : "SM-2";
   document.getElementById("decks-view").classList.add("hidden");
   document.getElementById("decks-footer").classList.add("hidden");
   document.getElementById("study-view").classList.remove("hidden");
@@ -936,11 +1646,15 @@ function startStudy(deckName) {
 }
 
 function exitStudy() {
+  clearWaitingTimer();
   currentDeckName = null;
   currentCard = null;
+  studySession = null;
+  undoStack = [];
   document.getElementById("header-title").textContent = "Card Flash";
   document.getElementById("back-btn").classList.add("hidden");
   document.getElementById("menu-wrapper").classList.remove("hidden");
+  document.getElementById("study-header-actions").classList.add("hidden");
   document.getElementById("study-view").classList.add("hidden");
   document.getElementById("study-footer").classList.add("hidden");
   document.getElementById("decks-view").classList.remove("hidden");
@@ -951,54 +1665,188 @@ function exitStudy() {
 on("back-btn", "click", exitStudy);
 on("done-back-btn", "click", exitStudy);
 
-function updateStudyCounters() {
-  const { newCount, learnCount, reviewCount } = getDeckCounts(db.decks[currentDeckName] || []);
-  document.getElementById("study-new-count").textContent = newCount;
-  document.getElementById("study-learn-count").textContent = learnCount;
-  document.getElementById("study-review-count").textContent = reviewCount;
+function updateUndoButton() {
+  const btn = document.getElementById("undo-btn");
+  if (btn) btn.disabled = undoStack.length === 0;
 }
 
-function showNextCard() {
+function updateStudyCounters() {
+  if (!studySession) return;
+  document.getElementById("study-new-count").textContent = studySession.newQueue.length;
+  document.getElementById("study-learn-count").textContent = studySession.learningQueue.length;
+  document.getElementById("study-review-count").textContent = studySession.reviewQueue.length;
+
+  const remaining =
+    studySession.newQueue.length +
+    studySession.learningQueue.length +
+    studySession.reviewQueue.length;
+  const denom = Math.max(1, studySession.completedCount + remaining);
+  const pct = Math.min(100, Math.round((studySession.completedCount / denom) * 100));
+  const fill = document.getElementById("study-progress-fill");
+  if (fill) fill.style.width = `${pct}%`;
+}
+
+function pickNextCard(allowAheadLearning = false) {
+  if (!studySession) return { card: null, source: null, waitingCard: null };
+  const now = Date.now();
+
+  // 1) Tarjetas en aprendizaje/reaprendizaje cuyo tiempo ya venció
+  studySession.learningQueue.sort((a, b) => (a.due || 0) - (b.due || 0));
+  if (studySession.learningQueue.length > 0 && (studySession.learningQueue[0].due || 0) <= now) {
+    return { card: studySession.learningQueue[0], source: "learning", waitingCard: null };
+  }
+
+  // 2) Intercalar repasos (4) y nuevas (1) para sesiones más naturales
+  const hasRev = studySession.reviewQueue.length > 0;
+  const hasNew = studySession.newQueue.length > 0;
+  if (hasRev && hasNew) {
+    if (studySession.interleaveCounter > 0 && studySession.interleaveCounter % 4 === 0) {
+      return { card: studySession.newQueue[0], source: "new", waitingCard: null };
+    }
+    return { card: studySession.reviewQueue[0], source: "review", waitingCard: null };
+  }
+  if (hasRev) return { card: studySession.reviewQueue[0], source: "review", waitingCard: null };
+  if (hasNew) return { card: studySession.newQueue[0], source: "new", waitingCard: null };
+
+  // 3) Solo quedan tarjetas en aprendizaje esperando sus minutos
+  if (studySession.learningQueue.length > 0) {
+    if (allowAheadLearning) {
+      return { card: studySession.learningQueue[0], source: "learning", waitingCard: null };
+    }
+    return { card: null, source: null, waitingCard: studySession.learningQueue[0] };
+  }
+
+  return { card: null, source: null, waitingCard: null };
+}
+
+function renderCurrentCardText() {
+  if (!currentCard || !currentDeckName) return;
+  const settings = getDeckSettings(currentDeckName);
+
+  document.getElementById("card-front").textContent = currentCard.front;
+  document.getElementById("card-back").innerHTML = sanitizeCardHTML(currentCard.back);
+
+  const stateBadge = document.getElementById("card-state-badge");
+  const leechBadge = document.getElementById("card-leech-badge");
+  if (stateBadge) {
+    stateBadge.className = "card-badge";
+    if (currentCard.state === "new") {
+      stateBadge.textContent = "Nueva";
+      stateBadge.classList.add("badge-new");
+    } else if (currentCard.state === "learning" || currentCard.state === "relearning") {
+      stateBadge.textContent = currentCard.state === "relearning" ? "Reaprendiendo" : "Aprendiendo";
+      stateBadge.classList.add("badge-learn");
+    } else {
+      stateBadge.textContent = `Repaso · ${currentCard.interval}d`;
+      stateBadge.classList.add("badge-review");
+    }
+  }
+  if (leechBadge) {
+    leechBadge.classList.toggle("hidden", (currentCard.lapses || 0) < settings.leechThreshold);
+  }
+}
+
+function showNextCard(allowAheadLearning = false) {
+  clearWaitingTimer();
   updateStudyCounters();
+
   const flashcardEl = document.getElementById("flashcard");
+  const waitingEl = document.getElementById("study-waiting");
   const doneEl = document.getElementById("study-done");
   const showBtn = document.getElementById("show-answer-btn");
   const ratingBtns = document.getElementById("rating-buttons");
+  const editBtn = document.getElementById("edit-card-btn");
+  const actionsBtn = document.getElementById("card-actions-btn");
 
-  if (studyQueue.length === 0) {
+  const { card, waitingCard } = pickNextCard(allowAheadLearning);
+
+  if (waitingCard) {
+    currentCard = null;
     flashcardEl.classList.add("hidden");
-    doneEl.classList.remove("hidden");
+    doneEl.classList.add("hidden");
+    waitingEl.classList.remove("hidden");
     showBtn.classList.add("hidden");
     ratingBtns.classList.add("hidden");
+    if (editBtn) editBtn.disabled = true;
+    if (actionsBtn) actionsBtn.disabled = true;
+
+    const updateCountdown = () => {
+      const diffSec = Math.max(0, Math.ceil(((waitingCard.due || 0) - Date.now()) / 1000));
+      const textEl = document.getElementById("study-waiting-text");
+      if (textEl) {
+        const mins = Math.floor(diffSec / 60);
+        const secs = diffSec % 60;
+        const timeStr = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+        textEl.textContent = `Quedan ${studySession.learningQueue.length} tarjeta(s) en aprendizaje. Próxima disponible en ${timeStr}.`;
+      }
+      if (diffSec <= 0) {
+        clearWaitingTimer();
+        showNextCard(false);
+      }
+    };
+    updateCountdown();
+    waitingTimerId = setInterval(updateCountdown, 500);
     return;
   }
 
-  currentCard = studyQueue[0];
+  if (!card) {
+    currentCard = null;
+    flashcardEl.classList.add("hidden");
+    waitingEl.classList.add("hidden");
+    doneEl.classList.remove("hidden");
+    showBtn.classList.add("hidden");
+    ratingBtns.classList.add("hidden");
+    if (editBtn) editBtn.disabled = true;
+    if (actionsBtn) actionsBtn.disabled = true;
+
+    const { rawNew, rawReview } = getDeckCounts(currentDeckName, true);
+    const extraBtn = document.getElementById("study-extra-btn");
+    const doneText = document.getElementById("study-done-text");
+    if (!studySession.ignoreLimits && (rawNew > 0 || rawReview > 0)) {
+      doneText.textContent = `Has alcanzado el límite diario de este mazo (quedan ${rawNew} nuevas y ${rawReview} repasos pendientes).`;
+      extraBtn.classList.remove("hidden");
+    } else {
+      doneText.textContent = "No quedan tarjetas pendientes en este mazo por ahora.";
+      extraBtn.classList.add("hidden");
+    }
+    return;
+  }
+
+  currentCard = card;
   showingFront = true;
+  waitingEl.classList.add("hidden");
+  doneEl.classList.add("hidden");
   flashcardEl.classList.remove("hidden");
   flashcardEl.scrollTop = 0;
-  doneEl.classList.add("hidden");
-  document.getElementById("card-front").textContent = currentCard.front;
+  if (editBtn) editBtn.disabled = false;
+  if (actionsBtn) actionsBtn.disabled = false;
+
+  renderCurrentCardText();
   document.getElementById("card-divider").classList.add("hidden");
   document.getElementById("card-back").classList.add("hidden");
-  document.getElementById("card-back").innerHTML = sanitizeCardHTML(currentCard.back);
   showBtn.classList.remove("hidden");
   ratingBtns.classList.add("hidden");
 }
 
+on("study-ahead-btn", "click", () => showNextCard(true));
+on("study-extra-btn", "click", () => {
+  if (currentDeckName) startStudy(currentDeckName, true);
+});
+
 function revealAnswer() {
-  if (!currentCard || !showingFront) return;
+  if (!currentCard || !showingFront || !currentDeckName) return;
   showingFront = false;
   document.getElementById("card-divider").classList.remove("hidden");
   document.getElementById("card-back").classList.remove("hidden");
   document.getElementById("show-answer-btn").classList.add("hidden");
   document.getElementById("rating-buttons").classList.remove("hidden");
 
-  const ivl = currentCard.interval || 0;
-  const ease = currentCard.ease || 2.5;
-  document.getElementById("time-hard").textContent = ivl < 1 ? "12h" : `${Math.max(1, Math.round(ivl * 1.2))}d`;
-  document.getElementById("time-good").textContent = ivl < 1 ? "1d" : `${Math.max(2, Math.round(ivl * ease))}d`;
-  document.getElementById("time-easy").textContent = ivl < 1 ? "4d" : `${Math.max(4, Math.round(ivl * ease * 1.3))}d`;
+  const settings = getDeckSettings(currentDeckName);
+  const now = Date.now();
+  document.getElementById("time-again").textContent = computeNextSchedule(currentCard, "again", settings, now).label;
+  document.getElementById("time-hard").textContent = computeNextSchedule(currentCard, "hard", settings, now).label;
+  document.getElementById("time-good").textContent = computeNextSchedule(currentCard, "good", settings, now).label;
+  document.getElementById("time-easy").textContent = computeNextSchedule(currentCard, "easy", settings, now).label;
 }
 
 on("show-answer-btn", "click", revealAnswer);
@@ -1014,39 +1862,132 @@ on("flashcard", "keydown", (e) => {
   }
 });
 
+function pushUndoSnapshot() {
+  if (!studySession || !currentDeckName) return;
+  const dayKey = getLocalDayKey();
+  const deckCardsSnapshot = JSON.parse(JSON.stringify(db.decks[currentDeckName] || []));
+  const todaySnapshot = JSON.parse(JSON.stringify(getTodayDeckStats(currentDeckName, dayKey)));
+  undoStack.push({
+    dayKey,
+    deckCardsSnapshot,
+    todaySnapshot,
+    learningIds: studySession.learningQueue.map((c) => c.id),
+    reviewIds: studySession.reviewQueue.map((c) => c.id),
+    newIds: studySession.newQueue.map((c) => c.id),
+    completedCount: studySession.completedCount,
+    interleaveCounter: studySession.interleaveCounter
+  });
+  if (undoStack.length > 30) undoStack.shift();
+  updateUndoButton();
+}
+
+function removeCardFromQueues(cardId) {
+  if (!studySession) return;
+  studySession.learningQueue = studySession.learningQueue.filter((c) => c.id !== cardId);
+  studySession.reviewQueue = studySession.reviewQueue.filter((c) => c.id !== cardId);
+  studySession.newQueue = studySession.newQueue.filter((c) => c.id !== cardId);
+}
+
+on("undo-btn", "click", () => {
+  if (undoStack.length === 0 || !studySession || !currentDeckName) return;
+  const snap = undoStack.pop();
+  db.decks[currentDeckName] = snap.deckCardsSnapshot;
+  if (!db.dailyStats[snap.dayKey]) db.dailyStats[snap.dayKey] = {};
+  db.dailyStats[snap.dayKey][currentDeckName] = snap.todaySnapshot;
+
+  const byId = new Map(db.decks[currentDeckName].map((c) => [c.id, c]));
+  studySession.learningQueue = snap.learningIds.map((id) => byId.get(id)).filter(Boolean);
+  studySession.reviewQueue = snap.reviewIds.map((id) => byId.get(id)).filter(Boolean);
+  studySession.newQueue = snap.newIds.map((id) => byId.get(id)).filter(Boolean);
+  studySession.completedCount = snap.completedCount;
+  studySession.interleaveCounter = snap.interleaveCounter;
+
+  updateUndoButton();
+  saveDatabase();
+  showNextCard(false);
+  showToast("Última acción deshecha");
+});
+
+on("card-actions-btn", "click", async () => {
+  if (!currentCard || !currentDeckName) return;
+  const action = await showDialog({
+    title: "Opciones de tarjeta",
+    message: `«${currentCard.front}»`,
+    buttons: [
+      { label: "Enterrar hasta mañana", value: "bury", variant: "secondary" },
+      { label: "Suspender tarjeta", value: "suspend", variant: "secondary" },
+      { label: "Eliminar tarjeta", value: "delete", variant: "danger" },
+      { label: "Cancelar", value: "cancel", variant: "secondary" }
+    ]
+  });
+
+  if (!action || action === "cancel") return;
+
+  if (action === "bury") {
+    pushUndoSnapshot();
+    currentCard.buriedUntil = getEndOfLocalDay();
+    removeCardFromQueues(currentCard.id);
+    saveDatabase();
+    showNextCard(false);
+    showToast("Tarjeta enterrada hasta mañana");
+  } else if (action === "suspend") {
+    pushUndoSnapshot();
+    currentCard.suspended = true;
+    removeCardFromQueues(currentCard.id);
+    saveDatabase();
+    showNextCard(false);
+    showToast("Tarjeta suspendida (reactivable en Opciones)");
+  } else if (action === "delete") {
+    const ok = await showConfirm(
+      `¿Eliminar definitivamente la tarjeta "${currentCard.front}"?`,
+      "Eliminar tarjeta",
+      "Eliminar",
+      true
+    );
+    if (!ok) return;
+    pushUndoSnapshot();
+    const idToDelete = currentCard.id;
+    db.decks[currentDeckName] = db.decks[currentDeckName].filter((c) => c.id !== idToDelete);
+    removeCardFromQueues(idToDelete);
+    saveDatabase();
+    showNextCard(false);
+    showToast("Tarjeta eliminada");
+  }
+});
+
 document.querySelectorAll(".rate-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
-    if (!currentCard) return;
+    if (!currentCard || !studySession || !currentDeckName) return;
     const rate = btn.getAttribute("data-rate");
-    const dayMs = 24 * 60 * 60 * 1000;
-    const ivl = currentCard.interval || 0;
-    const ease = currentCard.ease || 2.5;
-    studyQueue.shift();
+    const settings = getDeckSettings(currentDeckName);
+    const now = Date.now();
+    const wasNew = currentCard.state === "new";
+    const wasReview = currentCard.state === "review";
 
-    if (rate === "again") {
-      currentCard.reps = 1;
-      currentCard.interval = 0;
-      currentCard.ease = Math.max(1.3, ease - 0.2);
-      currentCard.due = Date.now() + 60 * 1000;
-      studyQueue.push(currentCard);
-    } else if (rate === "hard") {
-      currentCard.reps = (currentCard.reps || 0) + 1;
-      currentCard.interval = ivl < 1 ? 0.5 : Math.max(1, Math.round(ivl * 1.2));
-      currentCard.ease = Math.max(1.3, ease - 0.15);
-      currentCard.due = Date.now() + currentCard.interval * dayMs;
-    } else if (rate === "good") {
-      currentCard.reps = (currentCard.reps || 0) + 1;
-      currentCard.interval = ivl < 1 ? 1 : Math.max(2, Math.round(ivl * ease));
-      currentCard.due = Date.now() + currentCard.interval * dayMs;
-    } else if (rate === "easy") {
-      currentCard.reps = (currentCard.reps || 0) + 1;
-      currentCard.interval = ivl < 1 ? 4 : Math.max(4, Math.round(ivl * ease * 1.3));
-      currentCard.ease = ease + 0.15;
-      currentCard.due = Date.now() + currentCard.interval * dayMs;
+    pushUndoSnapshot();
+
+    const { next } = computeNextSchedule(currentCard, rate, settings, now);
+    Object.assign(currentCard, next);
+
+    const today = getTodayDeckStats(currentDeckName);
+    if (wasNew) today.newStudied = (today.newStudied || 0) + 1;
+    else if (wasReview) today.reviewed = (today.reviewed || 0) + 1;
+    today[rate] = (today[rate] || 0) + 1;
+
+    removeCardFromQueues(currentCard.id);
+    if (currentCard.state === "learning" || currentCard.state === "relearning") {
+      studySession.learningQueue.push(currentCard);
+    } else {
+      studySession.completedCount += 1;
+      if (wasReview || wasNew) studySession.interleaveCounter += 1;
+    }
+
+    if (rate === "again" && wasReview && currentCard.lapses === settings.leechThreshold) {
+      showToast("Tarjeta marcada como difícil frecuente", "info", 2800);
     }
 
     saveDatabase();
-    showNextCard();
+    showNextCard(false);
   });
 });
 
@@ -1057,7 +1998,6 @@ function registerServiceWorker() {
   navigator.serviceWorker
     .register("./sw.js")
     .then((reg) => {
-      swRegistration = reg;
       reg.addEventListener("updatefound", () => {
         const installing = reg.installing;
         if (!installing) return;

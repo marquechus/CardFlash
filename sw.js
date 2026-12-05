@@ -1,4 +1,4 @@
-const CACHE_NAME = "cardflash-cache-v4";
+const CACHE_NAME = "cardflash-cache-v5";
 const ASSETS = [
   "./",
   "./index.html",
