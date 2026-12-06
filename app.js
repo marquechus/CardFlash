@@ -68,11 +68,17 @@ const DEFAULT_GRAMMAR_NOTES = [
 ];
 
 const DEFAULT_APP_SETTINGS = {
+  profileName: "Mi perfil",
   theme: "dark",
   fontScale: 1,
   dailyGoal: 20,
   swipeEnabled: true
 };
+
+const ICON_EDIT_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>`;
+const ICON_PAUSE_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect></svg>`;
+const ICON_PLAY_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>`;
+const ICON_TRASH_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>`;
 
 let db = {
   schemaVersion: 4,
@@ -509,6 +515,7 @@ function normalizeDatabase(raw) {
 
   const rawApp = raw.appSettings && typeof raw.appSettings === "object" ? raw.appSettings : {};
   const cleanAppSettings = {
+    profileName: String(rawApp.profileName || "Mi perfil").trim().slice(0, 24) || "Mi perfil",
     theme: ["dark", "oled", "light"].includes(rawApp.theme) ? rawApp.theme : "dark",
     fontScale: clamp(Number(rawApp.fontScale) || 1, 0.85, 1.4),
     dailyGoal: clamp(Number(rawApp.dailyGoal) || 20, 1, 1000),
@@ -920,6 +927,8 @@ function switchView(viewName, title = "Card Flash") {
   document.getElementById(`${viewName}-footer`)?.classList.remove("hidden");
 
   document.getElementById("header-title").textContent = title;
+  document.getElementById("header-title").classList.toggle("hidden", isTopTab);
+  document.getElementById("profile-header-btn")?.classList.toggle("hidden", !isTopTab);
   document.getElementById("back-btn").classList.toggle("hidden", isTopTab);
   document.getElementById("home-header-actions").classList.toggle("hidden", !isTopTab);
   document.getElementById("study-header-actions").classList.toggle("hidden", viewName !== "study");
@@ -934,6 +943,10 @@ function switchView(viewName, title = "Card Flash") {
     updateHeaderStreak();
   }
 }
+
+on("profile-header-btn", "click", () => {
+  openStatsView();
+});
 
 document.querySelectorAll("#floating-tabbar .tab-item").forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -1157,8 +1170,7 @@ async function openDeckActionMenu(name) {
       { label: "Ver y buscar tarjetas", value: "browse", variant: "primary" },
       { label: "Estudio personalizado / Examen", value: "custom", variant: "secondary" },
       { label: "Opciones del mazo", value: "settings", variant: "secondary" },
-      { label: "Eliminar mazo", value: "delete", variant: "danger" },
-      { label: "Cancelar", value: "cancel", variant: "secondary" }
+      { label: "Eliminar mazo", value: "delete", variant: "danger" }
     ]
   });
 
@@ -1777,9 +1789,9 @@ function renderCardBrowser() {
         </div>
       </div>
       <div class="browser-item-actions">
-        <button type="button" class="deck-icon-action browser-edit-btn" title="Editar" aria-label="Editar">✏️</button>
-        <button type="button" class="deck-icon-action browser-suspend-btn" title="${card.suspended ? "Reactivar" : "Suspender"}" aria-label="Suspender">${card.suspended ? "▶️" : "⏸️"}</button>
-        <button type="button" class="deck-icon-action delete-deck-btn browser-del-btn" title="Eliminar" aria-label="Eliminar">🗑️</button>
+        <button type="button" class="deck-icon-action browser-edit-btn" title="Editar" aria-label="Editar">${ICON_EDIT_SVG}</button>
+        <button type="button" class="deck-icon-action browser-suspend-btn" title="${card.suspended ? "Reactivar" : "Suspender"}" aria-label="${card.suspended ? "Reactivar" : "Suspender"}">${card.suspended ? ICON_PLAY_SVG : ICON_PAUSE_SVG}</button>
+        <button type="button" class="deck-icon-action delete-deck-btn browser-del-btn" title="Eliminar" aria-label="Eliminar">${ICON_TRASH_SVG}</button>
       </div>`;
 
     item.querySelector(".browser-edit-btn")?.addEventListener("click", () => {
@@ -1839,8 +1851,8 @@ function renderGrammarList() {
           <div class="grammar-card-title">${escapeHTML(note.title)}</div>
         </div>
         <div class="browser-item-actions">
-          <button type="button" class="deck-icon-action gram-edit-btn" title="Editar apunte">✏️</button>
-          <button type="button" class="deck-icon-action delete-deck-btn gram-del-btn" title="Eliminar apunte">🗑️</button>
+          <button type="button" class="deck-icon-action gram-edit-btn" title="Editar apunte" aria-label="Editar apunte">${ICON_EDIT_SVG}</button>
+          <button type="button" class="deck-icon-action delete-deck-btn gram-del-btn" title="Eliminar apunte" aria-label="Eliminar apunte">${ICON_TRASH_SVG}</button>
         </div>
       </div>
       <div class="grammar-card-body">${escapeHTML(note.content)}</div>`;
@@ -2484,11 +2496,10 @@ async function promptCustomStudyForDeck(deckName) {
     buttons: [
       { label: "Repasar todo el mazo (Modo examen)", value: "cramAll", variant: "primary" },
       { label: "Solo tarjetas difíciles / falladas", value: "cramHard", variant: "secondary" },
-      { label: "Adelantar repasos (próximos 3 días)", value: "ahead3", variant: "secondary" },
-      { label: "Cancelar", value: "cancel", variant: "secondary" }
+      { label: "Adelantar repasos (próximos 3 días)", value: "ahead3", variant: "secondary" }
     ]
   });
-  if (!choice || choice === "cancel") return;
+  if (!choice) return;
   startCustomStudy(deckName, choice);
 }
 
@@ -2749,12 +2760,11 @@ on("card-actions-btn", "click", async () => {
     buttons: [
       { label: "Enterrar hasta mañana", value: "bury", variant: "secondary" },
       { label: "Suspender tarjeta", value: "suspend", variant: "secondary" },
-      { label: "Eliminar tarjeta", value: "delete", variant: "danger" },
-      { label: "Cancelar", value: "cancel", variant: "secondary" }
+      { label: "Eliminar tarjeta", value: "delete", variant: "danger" }
     ]
   });
 
-  if (!action || action === "cancel") return;
+  if (!action) return;
 
   if (action === "bury") {
     pushUndoSnapshot();
@@ -2983,12 +2993,36 @@ function computeStreaks(scopeDeck = "__all__") {
 function updateHeaderStreak() {
   const pill = document.getElementById("streak-pill-btn");
   const numEl = document.getElementById("header-streak-count");
-  if (!pill || !numEl) return;
   const { current } = computeStreaks("__all__");
   const todayTotal = getDayActivity(getLocalDayKey(), "__all__").total;
-  numEl.textContent = String(current);
-  pill.classList.toggle("is-active", todayTotal > 0);
-  pill.classList.toggle("is-inactive", todayTotal === 0);
+  if (pill && numEl) {
+    numEl.textContent = String(current);
+    pill.classList.toggle("is-active", todayTotal > 0);
+    pill.classList.toggle("is-inactive", todayTotal === 0);
+  }
+
+  const nameEl = document.getElementById("profile-header-name");
+  const avatarEl = document.getElementById("profile-avatar-circle");
+  const subEl = document.getElementById("profile-header-sub");
+  const profileName = (db.appSettings?.profileName || "Mi perfil").trim();
+  if (nameEl) nameEl.textContent = profileName;
+  if (avatarEl) avatarEl.textContent = profileName.charAt(0).toUpperCase() || "C";
+
+  if (subEl) {
+    let pendingToday = 0;
+    for (const d of Object.keys(db.decks || {})) {
+      const counts = getDeckCounts(d);
+      pendingToday += counts.newCount + counts.learnCount + counts.reviewCount;
+    }
+    const goal = db.appSettings?.dailyGoal || 20;
+    if (pendingToday > 0) {
+      subEl.textContent = `${pendingToday} pendientes · ${todayTotal}/${goal} hoy`;
+    } else if (todayTotal > 0) {
+      subEl.textContent = `¡Al día! ${todayTotal}/${goal} hoy`;
+    } else {
+      subEl.textContent = "Sin tarjetas pendientes";
+    }
+  }
 }
 
 function openStatsView() {
@@ -3165,6 +3199,8 @@ function applyAppSettings() {
 
 function openSettingsView() {
   const s = db.appSettings || DEFAULT_APP_SETTINGS;
+  const nameInput = document.getElementById("global-profile-name");
+  if (nameInput) nameInput.value = s.profileName || "Mi perfil";
   document.getElementById("global-theme-select").value = s.theme || "dark";
   document.getElementById("global-font-scale").value = String(s.fontScale || 1);
   document.getElementById("global-daily-goal").value = s.dailyGoal || 20;
@@ -3192,17 +3228,21 @@ function renderSettingsStorageCard() {
 }
 
 async function saveGlobalSettingsLive() {
+  const rawName = document.getElementById("global-profile-name")?.value;
   db.appSettings = {
+    profileName: String(rawName || "Mi perfil").trim().slice(0, 24) || "Mi perfil",
     theme: document.getElementById("global-theme-select").value,
     fontScale: clamp(Number(document.getElementById("global-font-scale").value) || 1, 0.85, 1.4),
     dailyGoal: clamp(Number(document.getElementById("global-daily-goal").value) || 20, 1, 1000),
     swipeEnabled: document.getElementById("global-swipe-enabled").checked
   };
   applyAppSettings();
+  updateHeaderStreak();
   await saveDatabase();
   showToast("Ajuste guardado", "success", 1600);
 }
 
+on("global-profile-name", "change", saveGlobalSettingsLive);
 on("global-theme-select", "change", saveGlobalSettingsLive);
 on("global-font-scale", "change", saveGlobalSettingsLive);
 on("global-daily-goal", "change", saveGlobalSettingsLive);

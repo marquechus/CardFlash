@@ -9,10 +9,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Card Flash" />
   <title>Card Flash</title>
-  <link rel="manifest" href="manifest.json?v=12" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=12" />
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=12" />
-  <link rel="stylesheet" href="style.css?v=12" />
+  <link rel="manifest" href="manifest.json?v=13" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=13" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=13" />
+  <link rel="stylesheet" href="style.css?v=13" />
 </head>
 <body>
   <div class="app-container">
@@ -24,7 +24,17 @@
             <polyline points="15 18 9 12 15 6"></polyline>
           </svg>
         </button>
-        <h1 id="header-title">Card Flash</h1>
+
+        <!-- Perfil protagonista en vistas principales -->
+        <button id="profile-header-btn" class="profile-header-btn" type="button" aria-label="Abrir mi perfil y progreso">
+          <span id="profile-avatar-circle" class="profile-avatar-circle" aria-hidden="true">M</span>
+          <span class="profile-header-text">
+            <span id="profile-header-name" class="profile-header-name">Mi perfil</span>
+            <span id="profile-header-sub" class="profile-header-sub">0 pendientes hoy</span>
+          </span>
+        </button>
+
+        <h1 id="header-title" class="hidden">Card Flash</h1>
         <span id="offline-badge" class="offline-badge hidden" title="Trabajando sin conexión">Sin red</span>
       </div>
 
@@ -183,6 +193,16 @@
     <!-- Vista 4: Ajustes organizados (sustituye al menú de 3 líneas) -->
     <main id="settings-view" class="main-content hidden">
       <div id="settings-content" class="settings-scroll-area has-floating-nav">
+        <section class="settings-group">
+          <h3 class="settings-group-title">Tu perfil</h3>
+          <div class="settings-card">
+            <div class="settings-field-row">
+              <label class="field-label" for="global-profile-name">Tu nombre en cabecera</label>
+              <input type="text" id="global-profile-name" class="input-field" placeholder="Ej. Marco" maxlength="24" autocomplete="off" />
+            </div>
+          </div>
+        </section>
+
         <section class="settings-group">
           <h3 class="settings-group-title">Apariencia y estudio</h3>
           <div class="settings-card">
@@ -344,44 +364,46 @@
       <div id="browser-list" class="browser-list"></div>
     </main>
 
-    <!-- Barra inferior flotante en cápsula (estilo Gentler Streak) -->
-    <nav id="floating-tabbar" class="floating-tabbar" aria-label="Navegación principal">
-      <button type="button" class="tab-item active" data-tab="decks" aria-current="page">
-        <svg class="tab-icon" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="4" y="5" width="16" height="14" rx="3"></rect>
-          <path d="M8 2h8"></path>
-        </svg>
-        <span class="tab-label">Mazos</span>
-      </button>
-      <button type="button" class="tab-item" data-tab="grammar">
-        <svg class="tab-icon" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
-          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
-        </svg>
-        <span class="tab-label">Gramática</span>
-      </button>
-      <button type="button" class="tab-item" data-tab="stats">
-        <svg class="tab-icon" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="18" y1="20" x2="18" y2="10"></line>
-          <line x1="12" y1="20" x2="12" y2="4"></line>
-          <line x1="6" y1="20" x2="6" y2="14"></line>
-        </svg>
-        <span class="tab-label">Progreso</span>
-      </button>
-      <button type="button" class="tab-item" data-tab="settings">
-        <svg class="tab-icon" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="4" y1="21" x2="4" y2="14"></line>
-          <line x1="4" y1="10" x2="4" y2="3"></line>
-          <line x1="12" y1="21" x2="12" y2="12"></line>
-          <line x1="12" y1="8" x2="12" y2="3"></line>
-          <line x1="20" y1="21" x2="20" y2="16"></line>
-          <line x1="20" y1="12" x2="20" y2="3"></line>
-          <line x1="1" y1="14" x2="7" y2="14"></line>
-          <line x1="9" y1="8" x2="15" y2="8"></line>
-          <line x1="17" y1="16" x2="23" y2="16"></line>
-        </svg>
-        <span class="tab-label">Ajustes</span>
-      </button>
+    <!-- Barra inferior anclada estilo nativo Apple iOS -->
+    <nav id="floating-tabbar" class="apple-tabbar" aria-label="Navegación principal">
+      <div class="apple-tabbar-inner">
+        <button type="button" class="tab-item active" data-tab="decks" aria-current="page">
+          <svg class="tab-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="5" width="16" height="14" rx="3"></rect>
+            <path d="M8 2h8"></path>
+          </svg>
+          <span class="tab-label">Mazos</span>
+        </button>
+        <button type="button" class="tab-item" data-tab="grammar">
+          <svg class="tab-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+          </svg>
+          <span class="tab-label">Gramática</span>
+        </button>
+        <button type="button" class="tab-item" data-tab="stats">
+          <svg class="tab-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="20" x2="18" y2="10"></line>
+            <line x1="12" y1="20" x2="12" y2="4"></line>
+            <line x1="6" y1="20" x2="6" y2="14"></line>
+          </svg>
+          <span class="tab-label">Progreso</span>
+        </button>
+        <button type="button" class="tab-item" data-tab="settings">
+          <svg class="tab-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="4" y1="21" x2="4" y2="14"></line>
+            <line x1="4" y1="10" x2="4" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12" y2="3"></line>
+            <line x1="20" y1="21" x2="20" y2="16"></line>
+            <line x1="20" y1="12" x2="20" y2="3"></line>
+            <line x1="1" y1="14" x2="7" y2="14"></line>
+            <line x1="9" y1="8" x2="15" y2="8"></line>
+            <line x1="17" y1="16" x2="23" y2="16"></line>
+          </svg>
+          <span class="tab-label">Ajustes</span>
+        </button>
+      </div>
     </nav>
 
     <!-- Barra inferior en explorador de tarjetas -->
@@ -690,6 +712,6 @@
   <!-- Input oculto para restaurar respaldo JSON -->
   <input type="file" id="json-file-input" accept=".json,application/json" class="hidden" />
 
-  <script src="app.js?v=12"></script>
+  <script src="app.js?v=13"></script>
 </body>
 </html>
