@@ -915,7 +915,7 @@ function switchView(viewName, title = "Card Flash") {
   activeView = viewName;
   clearWaitingTimer();
 
-  const topTabs = new Set(["decks", "grammar", "stats", "settings"]);
+  const topTabs = new Set(["decks", "grammar", "settings"]);
   const isTopTab = topTabs.has(viewName);
 
   const views = ["decks-view", "grammar-view", "stats-view", "settings-view", "study-view", "browser-view"];
@@ -3062,18 +3062,10 @@ function renderStatsView() {
   // 2) Retención últimos 30 días
   let rev30 = 0;
   let pass30 = 0;
-  let ag30 = 0;
-  let ha30 = 0;
-  let go30 = 0;
-  let ea30 = 0;
   for (let i = 0; i < 30; i++) {
     const a = getDayActivity(shiftLocalDayKey(today, -i), scopeDeck);
     rev30 += a.total;
     pass30 += a.hard + a.good + a.easy;
-    ag30 += a.again;
-    ha30 += a.hard;
-    go30 += a.good;
-    ea30 += a.easy;
   }
   document.getElementById("stat-retention-30d").textContent = rev30 > 0 ? `${Math.round((pass30 / rev30) * 100)}%` : "—";
   document.getElementById("stat-reviews-30d").textContent = `${rev30} repasos (30d)`;
@@ -3082,17 +3074,10 @@ function renderStatsView() {
   const cards = scopeDeck === "__all__"
     ? Object.values(db.decks).flat()
     : (db.decks[scopeDeck] || []);
-  let nNew = 0;
-  let nLearn = 0;
-  let nYoung = 0;
   let nMature = 0;
-  let nSusp = 0;
   for (const c of cards) {
-    if (c.suspended) { nSusp++; continue; }
-    if (c.state === "new") nNew++;
-    else if (c.state === "learning" || c.state === "relearning") nLearn++;
-    else if ((c.interval || 0) >= 21) nMature++;
-    else nYoung++;
+    if (c.suspended) continue;
+    if (c.state === "review" && (c.interval || 0) >= 21) nMature++;
   }
   document.getElementById("stat-mature-count").textContent = String(nMature);
   document.getElementById("stat-total-cards").textContent = `de ${cards.length} tarjetas`;
@@ -3157,18 +3142,6 @@ function renderStatsView() {
           </div>`;
       })
       .join("");
-  }
-
-  // 6) Desglose de tarjetas y respuestas
-  const breakdownEl = document.getElementById("card-breakdown");
-  if (breakdownEl) {
-    breakdownEl.innerHTML = `
-      <div class="breakdown-row"><span class="stat-new">Nuevas</span><strong>${nNew}</strong></div>
-      <div class="breakdown-row"><span class="stat-learn">Aprendiendo</span><strong>${nLearn}</strong></div>
-      <div class="breakdown-row"><span>Jóvenes (&lt;21 días)</span><strong>${nYoung}</strong></div>
-      <div class="breakdown-row"><span class="stat-review">Maduras (≥21 días)</span><strong>${nMature}</strong></div>
-      <div class="breakdown-row"><span>Suspendidas</span><strong>${nSusp}</strong></div>
-      <div class="breakdown-row"><span>Respuestas (30d): Otra / Dif / Bien / Fácil</span><strong>${ag30} / ${ha30} / ${go30} / ${ea30}</strong></div>`;
   }
 }
 
