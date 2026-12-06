@@ -9,10 +9,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Card Flash" />
   <title>Card Flash</title>
-  <link rel="manifest" href="manifest.json?v=9" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=9" />
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=9" />
-  <link rel="stylesheet" href="style.css?v=9" />
+  <link rel="manifest" href="manifest.json?v=10" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=10" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=10" />
+  <link rel="stylesheet" href="style.css?v=10" />
 </head>
 <body>
   <div class="app-container">
@@ -272,24 +272,21 @@
             </div>
             <select id="word-type-select" class="input-field">
               <option value="basic">Básica (Frente → Reverso)</option>
-              <option value="reverse">Básica + Inversa (crea ambas direcciones)</option>
+              <option value="reverse">Básica + Inversa (ambas direcciones)</option>
               <option value="typein">Escribir respuesta (corrección exacta)</option>
-              <option value="cloze">Huecos / Cloze ({{c1::palabra}})</option>
+              <option value="cloze">Rellenar hueco (oculta una palabra)</option>
             </select>
           </div>
 
-          <div class="label-with-action">
-            <label class="field-label" for="word-front-input">Palabra, frase o texto</label>
-            <button id="insert-cloze-btn" class="mini-pill-btn hidden" type="button">Ocultar selección {{c1::...}}</button>
-          </div>
+          <label id="word-front-label" class="field-label" for="word-front-input">Palabra o expresión</label>
           <input type="text" id="word-front-input" class="input-field" placeholder="Ej. die Voraussetzung, -en" autocomplete="off" autocorrect="off" autocapitalize="none" />
 
           <div id="duplicate-warning" class="warning-box hidden"></div>
 
-          <label class="field-label" for="word-meaning-input">Significado / Respuesta</label>
+          <label id="word-meaning-label" class="field-label" for="word-meaning-input">Significado</label>
           <input type="text" id="word-meaning-input" class="input-field" placeholder="Ej. el requisito / la condición" autocomplete="off" />
 
-          <label class="field-label" for="word-example-input">Frase de ejemplo o nota <span class="optional-tag">(opcional)</span></label>
+          <label id="word-example-label" class="field-label" for="word-example-input">Frase de ejemplo <span class="optional-tag">(opcional)</span></label>
           <textarea id="word-example-input" class="input-field" rows="2" placeholder="Ej. Gute Deutschkenntnisse sind eine Voraussetzung."></textarea>
 
           <div id="word-saved-toast" class="success-box hidden"></div>
@@ -531,6 +528,6 @@
   <!-- Input oculto para restaurar respaldo JSON -->
   <input type="file" id="json-file-input" accept=".json,application/json" class="hidden" />
 
-  <script src="app.js?v=9"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>

@@ -230,18 +230,42 @@ function applyGenderColorsHTML(escapedText, enabled) {
   });
 }
 
+function escapeRegExp(str) {
+  return String(str || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function parseLegacyCloze(rawFront) {
+  const regex = /\{\{c\d+\s*::?\s*(.*?)\}\}/gi;
+  const targets = [];
+  const cleaned = String(rawFront || "").replace(regex, (_, word) => {
+    const cleanWord = String(word || "").trim();
+    if (cleanWord) targets.push(cleanWord);
+    return cleanWord;
+  });
+  return { cleaned, targets };
+}
+
 function formatFrontHTML(card, settings, revealed) {
-  const raw = String(card.front || "");
+  const { cleaned: raw, targets: legacyTargets } = parseLegacyCloze(card.front);
   if (card.cardType === "cloze") {
-    const parts = raw.split(/(\{\{c\d+::.*?\}\})/gi);
-    return parts
-      .map((part) => {
-        const m = part.match(/^\{\{c\d+::(.*?)\}\}$/i);
-        if (!m) return applyGenderColorsHTML(escapeHTML(part), settings.genderColors);
-        if (!revealed) return `<span class="cloze-blank">[...]</span>`;
-        return `<span class="cloze-reveal">${escapeHTML(m[1])}</span>`;
-      })
-      .join("");
+    const rawTargets = String(card.clozeTarget || "").trim()
+      ? String(card.clozeTarget).split(/[,;]+/).map((s) => s.trim()).filter(Boolean)
+      : legacyTargets;
+
+    if (rawTargets.length > 0) {
+      const pattern = new RegExp(`(${rawTargets.map(escapeRegExp).join("|")})`, "gi");
+      const parts = raw.split(pattern);
+      return parts
+        .map((part, idx) => {
+          if (idx % 2 === 1) {
+            return revealed
+              ? `<span class="cloze-reveal">${escapeHTML(part)}</span>`
+              : `<span class="cloze-blank">[...]</span>`;
+          }
+          return applyGenderColorsHTML(escapeHTML(part), settings.genderColors);
+        })
+        .join("");
+    }
   }
   return applyGenderColorsHTML(escapeHTML(raw), settings.genderColors);
 }
@@ -274,7 +298,7 @@ function speakText(text, lang) {
   if (!("speechSynthesis" in window) || !lang) return;
   try {
     const clean = String(text || "")
-      .replace(/\{\{c\d+::(.*?)\}\}/gi, "$1")
+      .replace(/\{\{c\d+\s*::?\s*(.*?)\}\}/gi, "$1")
       .replace(/,\s*-[a-zäöüß]+/gi, "")
       .trim();
     if (!clean) return;
@@ -388,10 +412,17 @@ function normalizeCard(card, fallbackIdx = 0) {
     else state = "review";
   }
 
+  const legacyCloze = parseLegacyCloze(front);
+  const cleanFront = legacyCloze.targets.length > 0 ? legacyCloze.cleaned : front;
+
   let cardType = card.cardType;
-  if (!["basic", "typein", "cloze"].includes(cardType)) {
-    cardType = /\{\{c\d+::.*?\}\}/i.test(front) ? "cloze" : "basic";
+  if (!["basic", "reverse", "typein", "cloze"].includes(cardType)) {
+    cardType = legacyCloze.targets.length > 0 ? "cloze" : "basic";
   }
+
+  const clozeTarget = typeof card.clozeTarget === "string" && card.clozeTarget.trim()
+    ? card.clozeTarget.trim()
+    : legacyCloze.targets.join(", ");
 
   const stability = Number.isFinite(Number(card.stability)) && Number(card.stability) > 0
     ? Number(card.stability)
@@ -406,7 +437,9 @@ function normalizeCard(card, fallbackIdx = 0) {
   return {
     id: String(card.id || `card_${Date.now()}_${fallbackIdx}_${Math.random().toString(36).slice(2, 6)}`),
     cardType,
-    front,
+    pairId: card.pairId ? String(card.pairId) : null,
+    clozeTarget,
+    front: cleanFront,
     back,
     meaning: extracted.meaning,
     example: extracted.example,
@@ -1346,44 +1379,38 @@ on("confirm-delete-deck-btn", "click", () => {
 
 function syncWordTypeUI() {
   const type = document.getElementById("word-type-select")?.value || "basic";
-  const clozeBtn = document.getElementById("insert-cloze-btn");
+  const frontLabel = document.getElementById("word-front-label");
+  const meaningLabel = document.getElementById("word-meaning-label");
+  const exampleLabel = document.getElementById("word-example-label");
   const frontInput = document.getElementById("word-front-input");
   const meaningInput = document.getElementById("word-meaning-input");
-  if (clozeBtn) clozeBtn.classList.toggle("hidden", type !== "cloze");
-  if (frontInput) {
-    frontInput.placeholder =
-      type === "cloze"
-        ? "Ej. Ich gehe {{c1::morgen}} ins Kino."
-        : type === "typein"
-          ? "Ej. la mesa (pregunta)"
-          : "Ej. die Voraussetzung, -en";
-  }
-  if (meaningInput) {
-    meaningInput.placeholder =
-      type === "typein"
-        ? "Ej. der Tisch (texto exacto a escribir)"
-        : type === "cloze"
-          ? "Ej. mañana (traducción o pista)"
-          : "Ej. el requisito / la condición";
+  const exampleInput = document.getElementById("word-example-input");
+
+  if (type === "cloze") {
+    if (frontLabel) frontLabel.textContent = "Frase completa";
+    if (meaningLabel) meaningLabel.textContent = "Palabra a ocultar en el hueco";
+    if (exampleLabel) exampleLabel.innerHTML = 'Traducción o pista <span class="optional-tag">(opcional)</span>';
+    if (frontInput) frontInput.placeholder = "Ej. Ich gehe morgen ins Kino.";
+    if (meaningInput) meaningInput.placeholder = "Ej. morgen";
+    if (exampleInput) exampleInput.placeholder = "Ej. Voy mañana al cine.";
+  } else if (type === "typein") {
+    if (frontLabel) frontLabel.textContent = "Pregunta (lo que verás)";
+    if (meaningLabel) meaningLabel.textContent = "Respuesta exacta a escribir";
+    if (exampleLabel) exampleLabel.innerHTML = 'Frase de ejemplo o pista <span class="optional-tag">(opcional)</span>';
+    if (frontInput) frontInput.placeholder = "Ej. la mesa";
+    if (meaningInput) meaningInput.placeholder = "Ej. der Tisch";
+    if (exampleInput) exampleInput.placeholder = "Ej. Der Tisch ist groß.";
+  } else {
+    if (frontLabel) frontLabel.textContent = "Palabra o expresión";
+    if (meaningLabel) meaningLabel.textContent = "Significado";
+    if (exampleLabel) exampleLabel.innerHTML = 'Frase de ejemplo <span class="optional-tag">(opcional)</span>';
+    if (frontInput) frontInput.placeholder = "Ej. die Voraussetzung, -en";
+    if (meaningInput) meaningInput.placeholder = "Ej. el requisito / la condición";
+    if (exampleInput) exampleInput.placeholder = "Ej. Gute Deutschkenntnisse sind eine Voraussetzung.";
   }
 }
 
 on("word-type-select", "change", syncWordTypeUI);
-
-on("insert-cloze-btn", "click", () => {
-  const input = document.getElementById("word-front-input");
-  if (!input) return;
-  const start = input.selectionStart ?? 0;
-  const end = input.selectionEnd ?? 0;
-  const val = input.value;
-  if (end > start) {
-    const selected = val.slice(start, end);
-    input.value = `${val.slice(0, start)}{{c1::${selected}}}${val.slice(end)}`;
-  } else {
-    input.value = `${val}${val ? " " : ""}{{c1::palabra}}`;
-  }
-  input.focus();
-});
 
 function checkDuplicateWord() {
   const deckName = editingCardRef ? editingCardRef.deckName : document.getElementById("word-deck-select")?.value;
@@ -1450,12 +1477,13 @@ on("browser-add-word-btn", "click", () => {
 function openEditCardModal(deckName, card) {
   editingCardRef = { deckName, card };
   const { meaning, example } = extractMeaningAndExample(card);
+  const cardType = card.cardType || "basic";
   document.getElementById("add-word-title").textContent = "Editar tarjeta";
   document.getElementById("word-deck-group").classList.add("hidden");
   document.getElementById("save-word-next-btn").classList.add("hidden");
-  document.getElementById("word-type-select").value = card.cardType || "basic";
+  document.getElementById("word-type-select").value = cardType;
   document.getElementById("word-front-input").value = card.front;
-  document.getElementById("word-meaning-input").value = meaning;
+  document.getElementById("word-meaning-input").value = cardType === "cloze" ? (card.clozeTarget || meaning) : meaning;
   document.getElementById("word-example-input").value = example;
   document.getElementById("duplicate-warning")?.classList.add("hidden");
   document.getElementById("word-saved-toast")?.classList.add("hidden");
@@ -1471,18 +1499,35 @@ on("edit-card-btn", "click", () => {
 async function handleSaveWord(keepOpen) {
   const deckName = editingCardRef ? editingCardRef.deckName : document.getElementById("word-deck-select").value;
   const selectedType = document.getElementById("word-type-select").value;
-  const front = document.getElementById("word-front-input").value.trim();
+  const rawFront = document.getElementById("word-front-input").value.trim();
   const meaning = document.getElementById("word-meaning-input").value.trim();
   const example = document.getElementById("word-example-input").value.trim();
 
-  if (!deckName || !front || !meaning) {
-    await showAlert("Escribe al menos la palabra y su significado.", "Campos obligatorios");
+  if (!deckName || !rawFront || !meaning) {
+    await showAlert(
+      selectedType === "cloze"
+        ? "Escribe la frase completa y la palabra que quieres ocultar."
+        : "Escribe al menos la palabra y su significado.",
+      "Campos obligatorios"
+    );
     return;
   }
 
-  if (selectedType === "cloze" && !/\{\{c\d+::.*?\}\}/i.test(front)) {
-    await showAlert("Para tarjetas de huecos, marca al menos una palabra con {{c1::palabra}}.", "Falta hueco");
-    return;
+  const parsedLegacy = parseLegacyCloze(rawFront);
+  const front = parsedLegacy.targets.length > 0 ? parsedLegacy.cleaned : rawFront;
+  let clozeTarget = "";
+
+  if (selectedType === "cloze") {
+    clozeTarget = parsedLegacy.targets.length > 0 ? parsedLegacy.targets.join(", ") : meaning;
+    const targets = clozeTarget.split(/[,;]+/).map((s) => s.trim()).filter(Boolean);
+    const hasMatch = targets.some((t) => front.toLowerCase().includes(t.toLowerCase()));
+    if (!hasMatch) {
+      await showAlert(
+        `La palabra «${clozeTarget}» no aparece dentro de la frase.\nEscribe en «Palabra a ocultar» exactamente la palabra que está en tu frase.`,
+        "No coincide con la frase"
+      );
+      return;
+    }
   }
 
   const duplicate = checkDuplicateWord();
@@ -1498,7 +1543,11 @@ async function handleSaveWord(keepOpen) {
   if (editingCardRef) {
     const card = editingCardRef.card;
     const isReverse = selectedType === "reverse";
-    card.cardType = isReverse ? "basic" : selectedType;
+    const pairId = isReverse ? (card.pairId || `pair_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`) : null;
+
+    card.cardType = selectedType;
+    card.pairId = pairId;
+    card.clozeTarget = selectedType === "cloze" ? clozeTarget : "";
     card.front = front;
     card.meaning = meaning;
     card.example = example;
@@ -1506,22 +1555,33 @@ async function handleSaveWord(keepOpen) {
 
     let createdReverse = false;
     if (isReverse) {
-      const existsRev = (db.decks[deckName] || []).some(
-        (c) => normalizeWord(c.front) === normalizeWord(meaning)
+      const sibling = (db.decks[deckName] || []).find(
+        (c) => c.id !== card.id && ((c.pairId && c.pairId === pairId) || normalizeWord(c.front) === normalizeWord(meaning))
       );
-      if (!existsRev) {
-        db.decks[deckName].push(
-          normalizeCard({
-            id: `card_rev_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-            cardType: "basic",
-            front: meaning,
-            back: buildBackHTML(front, example),
-            meaning: front,
-            example,
-            state: "new",
-            due: Date.now()
-          })
-        );
+      if (sibling) {
+        sibling.cardType = "reverse";
+        sibling.pairId = pairId;
+        sibling.front = meaning;
+        sibling.meaning = front;
+        sibling.example = example;
+        sibling.back = buildBackHTML(front, example);
+      } else {
+        const revCard = normalizeCard({
+          id: `card_rev_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          cardType: "reverse",
+          pairId,
+          front: meaning,
+          back: buildBackHTML(front, example),
+          meaning: front,
+          example,
+          state: "new",
+          due: Date.now()
+        });
+        db.decks[deckName].push(revCard);
+        if (activeView === "study" && studySession && studySession.deckName === deckName) {
+          studySession.newQueue.push(revCard);
+          updateStudyCounters();
+        }
         createdReverse = true;
       }
     }
@@ -1545,17 +1605,19 @@ async function handleSaveWord(keepOpen) {
     }
     if (activeView === "browser") renderCardBrowser();
     renderDecks();
-    showToast(createdReverse ? "Tarjeta actualizada + inversa creada" : "Tarjeta actualizada", "success");
+    showToast(createdReverse ? "Guardada como Básica + Inversa (2 tarjetas)" : "Tarjeta actualizada", "success");
     return;
   }
 
   lastSelectedCardType = selectedType;
+  const pairId = selectedType === "reverse" ? `pair_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` : null;
 
-  const cardType = selectedType === "reverse" ? "basic" : selectedType;
   db.decks[deckName].push(
     normalizeCard({
       id: `card_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      cardType,
+      cardType: selectedType,
+      pairId,
+      clozeTarget: selectedType === "cloze" ? clozeTarget : "",
       front,
       back: buildBackHTML(meaning, example),
       meaning,
@@ -1569,7 +1631,8 @@ async function handleSaveWord(keepOpen) {
     db.decks[deckName].push(
       normalizeCard({
         id: `card_rev_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-        cardType: "basic",
+        cardType: "reverse",
+        pairId,
         front: meaning,
         back: buildBackHTML(front, example),
         meaning: front,
@@ -1680,13 +1743,19 @@ function renderCardBrowser() {
           ? "badge-review"
           : "badge-learn";
 
+    const typeBadgeMap = { reverse: "Inversa", cloze: "Hueco", typein: "Escribir" };
+    const typeLabel = typeBadgeMap[card.cardType] || "";
+    const frontDisplay = card.cardType === "cloze"
+      ? formatFrontHTML(card, settings, true)
+      : applyGenderColorsHTML(escapeHTML(card.front), settings.genderColors);
+
     item.innerHTML = `
       <div class="browser-item-text">
-        <div class="browser-item-front">${applyGenderColorsHTML(escapeHTML(card.front), settings.genderColors)}</div>
+        <div class="browser-item-front">${frontDisplay}</div>
         <div class="browser-item-back">${escapeHTML(card.meaning || stripHTML(card.back))}</div>
         <div class="browser-item-meta">
           <span class="card-badge ${badgeCls}">${stateLabel}</span>
-          ${card.cardType !== "basic" ? `<span class="card-badge badge-type">${card.cardType === "cloze" ? "Huecos" : "Escribir"}</span>` : ""}
+          ${typeLabel ? `<span class="card-badge badge-type">${typeLabel}</span>` : ""}
         </div>
       </div>
       <div class="browser-item-actions">
@@ -2279,11 +2348,10 @@ function renderCurrentCardText() {
     }
   }
   if (typeBadge) {
-    if (currentCard.cardType === "cloze") {
-      typeBadge.textContent = "Huecos";
-      typeBadge.classList.remove("hidden");
-    } else if (currentCard.cardType === "typein") {
-      typeBadge.textContent = "Escribir";
+    const typeNames = { cloze: "Hueco", typein: "Escribir", reverse: "Inversa" };
+    const label = typeNames[currentCard.cardType];
+    if (label) {
+      typeBadge.textContent = label;
       typeBadge.classList.remove("hidden");
     } else {
       typeBadge.classList.add("hidden");
@@ -2731,10 +2799,10 @@ const INFO_TOPICS = {
   cardType: {
     title: "Tipos de tarjeta",
     message:
-      "• Básica: Frente → Reverso.\n" +
-      "• Básica + Inversa: Crea 2 tarjetas (directa y al revés).\n" +
-      "• Escribir respuesta: Te pide teclear la palabra y corrige letra a letra.\n" +
-      "• Huecos (Cloze): Oculta palabras marcadas con {{c1::...}}."
+      "• Básica: Ves la palabra delante y su significado detrás (ej. der Tisch → la mesa).\n\n" +
+      "• Básica + Inversa: Crea 2 tarjetas enlazadas para practicar en ambos sentidos (der Tisch → la mesa y la mesa → der Tisch).\n\n" +
+      "• Escribir respuesta: Te pide teclear la respuesta exacta y marca en verde/rojo cada letra.\n\n" +
+      "• Rellenar hueco: Escribes una frase y eliges qué palabra ocultar. Verás [...] en su lugar hasta que muestres la respuesta (ej. Ich gehe [...] ins Kino → morgen)."
   },
   leech: {
     title: "Tarjeta difícil frecuente",
