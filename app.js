@@ -95,6 +95,7 @@ let settingsDeckName = null;
 let browserDeckName = null;
 let browserFilter = "all";
 let editingGrammarId = null;
+let lastSelectedCardType = "basic";
 
 function on(id, event, handler) {
   const el = document.getElementById(id);
@@ -1423,7 +1424,7 @@ function openAddWordModal(preferredDeck = null) {
   document.getElementById("word-deck-group").classList.remove("hidden");
   document.getElementById("save-word-next-btn").classList.remove("hidden");
   populateDeckSelect("word-deck-select", preferredDeck || currentDeckName || browserDeckName);
-  document.getElementById("word-type-select").value = "basic";
+  document.getElementById("word-type-select").value = lastSelectedCardType || "basic";
   document.getElementById("word-front-input").value = "";
   document.getElementById("word-meaning-input").value = "";
   document.getElementById("word-example-input").value = "";
@@ -1496,19 +1497,59 @@ async function handleSaveWord(keepOpen) {
 
   if (editingCardRef) {
     const card = editingCardRef.card;
-    card.cardType = selectedType === "reverse" ? "basic" : selectedType;
+    const isReverse = selectedType === "reverse";
+    card.cardType = isReverse ? "basic" : selectedType;
     card.front = front;
     card.meaning = meaning;
     card.example = example;
     card.back = buildBackHTML(meaning, example);
+
+    let createdReverse = false;
+    if (isReverse) {
+      const existsRev = (db.decks[deckName] || []).some(
+        (c) => normalizeWord(c.front) === normalizeWord(meaning)
+      );
+      if (!existsRev) {
+        db.decks[deckName].push(
+          normalizeCard({
+            id: `card_rev_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            cardType: "basic",
+            front: meaning,
+            back: buildBackHTML(front, example),
+            meaning: front,
+            example,
+            state: "new",
+            due: Date.now()
+          })
+        );
+        createdReverse = true;
+      }
+    }
+
     editingCardRef = null;
+    lastSelectedCardType = selectedType;
     saveDatabase();
     closeModal("add-word-modal");
-    if (activeView === "study") renderCurrentCardText();
+    if (activeView === "study") {
+      renderCurrentCardText();
+      const typeBox = document.getElementById("type-answer-box");
+      const typeInput = document.getElementById("type-answer-input");
+      const typeResult = document.getElementById("type-answer-result");
+      const isTypeIn = card.cardType === "typein";
+      if (typeBox) typeBox.classList.toggle("hidden", !(isTypeIn && showingFront));
+      if (typeResult) typeResult.classList.add("hidden");
+      if (isTypeIn && showingFront && typeInput) {
+        typeInput.value = "";
+        setTimeout(() => typeInput.focus(), 60);
+      }
+    }
     if (activeView === "browser") renderCardBrowser();
-    showToast("Tarjeta actualizada", "success");
+    renderDecks();
+    showToast(createdReverse ? "Tarjeta actualizada + inversa creada" : "Tarjeta actualizada", "success");
     return;
   }
+
+  lastSelectedCardType = selectedType;
 
   const cardType = selectedType === "reverse" ? "basic" : selectedType;
   db.decks[deckName].push(
@@ -2454,12 +2495,13 @@ on("flashcard", "keydown", (e) => {
         cardEl.style.transform = "";
         return;
       }
-      if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
         horizontalLock = true;
       }
     }
 
     if (horizontalLock) {
+      e.preventDefault();
       const rot = clamp(dx * 0.03, -8, 8);
       cardEl.style.transform = `translateX(${dx}px) rotate(${rot}deg)`;
       cardEl.classList.toggle("swiping-left", dx < -45);
@@ -2467,7 +2509,7 @@ on("flashcard", "keydown", (e) => {
       document.getElementById("swipe-hint-left")?.classList.toggle("hidden", dx >= -45);
       document.getElementById("swipe-hint-right")?.classList.toggle("hidden", dx <= 45);
     }
-  }, { passive: true });
+  }, { passive: false });
 
   cardEl.addEventListener("touchend", (e) => {
     if (!tracking) return;
@@ -2484,6 +2526,23 @@ on("flashcard", "keydown", (e) => {
       rateCurrentCard(dx < 0 ? "again" : "good");
     }
   }, { passive: true });
+})();
+
+/* ---------------- Bloqueo de zoom y arrastre global en iOS ---------------- */
+
+(function lockViewportInteractions() {
+  document.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
+  document.addEventListener("gesturechange", (e) => e.preventDefault(), { passive: false });
+
+  let lastTap = 0;
+  document.addEventListener("touchend", (e) => {
+    if (e.target.closest("input, textarea, select, button, .deck-card, .flashcard")) return;
+    const now = Date.now();
+    if (now - lastTap <= 280) {
+      e.preventDefault();
+    }
+    lastTap = now;
+  }, { passive: false });
 })();
 
 function pushUndoSnapshot() {
