@@ -9,10 +9,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Card Flash" />
   <title>Card Flash</title>
-  <link rel="manifest" href="manifest.json?v=10" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=10" />
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=10" />
-  <link rel="stylesheet" href="style.css?v=10" />
+  <link rel="manifest" href="manifest.json?v=11" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=11" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=11" />
+  <link rel="stylesheet" href="style.css?v=11" />
 </head>
 <body>
   <div class="app-container">
@@ -53,6 +53,14 @@
 
       <!-- Acciones en vista principal -->
       <div id="home-header-actions" class="home-header-actions">
+        <button id="open-stats-btn" class="icon-btn" type="button" title="Estadísticas y racha" aria-label="Estadísticas">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="20" x2="18" y2="10"></line>
+            <line x1="12" y1="20" x2="12" y2="4"></line>
+            <line x1="6" y1="20" x2="6" y2="14"></line>
+          </svg>
+        </button>
+
         <button id="open-grammar-btn" class="icon-btn" type="button" title="Sección de Gramática" aria-label="Gramática">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
@@ -70,15 +78,23 @@
           </button>
 
           <div id="dropdown-menu" class="dropdown-menu" role="menu">
+            <button id="menu-stats" class="dropdown-item" type="button" role="menuitem">
+              <span class="dropdown-icon">📊</span>
+              <span>Estadísticas y racha</span>
+            </button>
             <button id="menu-grammar" class="dropdown-item" type="button" role="menuitem">
               <span class="dropdown-icon">📖</span>
               <span>Gramática y apuntes</span>
             </button>
+            <button id="menu-global-settings" class="dropdown-item" type="button" role="menuitem">
+              <span class="dropdown-icon">⚙️</span>
+              <span>Ajustes generales</span>
+            </button>
+            <div class="dropdown-divider"></div>
             <button id="menu-import-csv" class="dropdown-item" type="button" role="menuitem">
               <span class="dropdown-icon">📄</span>
               <span>Importar archivo .CSV</span>
             </button>
-            <div class="dropdown-divider"></div>
             <button id="menu-export-json" class="dropdown-item" type="button" role="menuitem">
               <span class="dropdown-icon">📤</span>
               <span>Exportar respaldo (.JSON)</span>
@@ -182,6 +198,7 @@
         <p id="study-done-text">No quedan tarjetas pendientes en este mazo por ahora.</p>
         <div class="study-done-actions">
           <button id="study-extra-btn" class="btn btn-secondary hidden" type="button">Seguir estudiando (sin límite)</button>
+          <button id="study-custom-btn" class="btn btn-secondary" type="button">Estudio personalizado / Examen</button>
           <button id="done-back-btn" class="btn btn-primary" type="button">Volver a mis mazos</button>
         </div>
       </div>
@@ -210,6 +227,73 @@
       </div>
       <div id="grammar-list" class="grammar-list"></div>
     </main>
+
+    <!-- Vista: Estadísticas, Racha y Mapa de Calor -->
+    <main id="stats-view" class="main-content hidden">
+      <div class="stats-filter-row">
+        <select id="stats-deck-select" class="input-field"></select>
+      </div>
+      <div id="stats-content" class="stats-scroll-area">
+        <section class="stats-kpi-grid">
+          <div class="stats-card">
+            <div class="stats-card-label">Racha actual</div>
+            <div id="stat-streak-now" class="stats-card-value">0 días</div>
+            <div id="stat-streak-best" class="stats-card-sub">Mejor: 0 días</div>
+          </div>
+          <div class="stats-card">
+            <div class="stats-card-label">Hoy / Meta</div>
+            <div id="stat-today-goal" class="stats-card-value">0 / 20</div>
+            <div id="stat-today-pct" class="stats-card-sub">0% completado</div>
+          </div>
+          <div class="stats-card">
+            <div class="stats-card-label">Retención (30d)</div>
+            <div id="stat-retention-30d" class="stats-card-value">—</div>
+            <div id="stat-reviews-30d" class="stats-card-sub">0 repasos</div>
+          </div>
+          <div class="stats-card">
+            <div class="stats-card-label">Maduras (≥21d)</div>
+            <div id="stat-mature-count" class="stats-card-value">0</div>
+            <div id="stat-total-cards" class="stats-card-sub">de 0 tarjetas</div>
+          </div>
+        </section>
+
+        <section class="stats-section">
+          <div class="stats-section-header">
+            <h3>Actividad (últimas 16 semanas)</h3>
+            <span id="heatmap-day-detail" class="stats-detail-hint">Toca un día</span>
+          </div>
+          <div id="heatmap-grid" class="heatmap-grid"></div>
+          <div class="heatmap-legend">
+            <span>Menos</span>
+            <span class="hm-cell hm-l0"></span>
+            <span class="hm-cell hm-l1"></span>
+            <span class="hm-cell hm-l2"></span>
+            <span class="hm-cell hm-l3"></span>
+            <span class="hm-cell hm-l4"></span>
+            <span>Más</span>
+          </div>
+        </section>
+
+        <section class="stats-section">
+          <div class="stats-section-header">
+            <h3>Previsión próximos 7 días</h3>
+          </div>
+          <div id="forecast-bars" class="forecast-bars"></div>
+        </section>
+
+        <section class="stats-section">
+          <div class="stats-section-header">
+            <h3>Estado de las tarjetas</h3>
+          </div>
+          <div id="card-breakdown" class="breakdown-list"></div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Barra inferior en vista de estadísticas -->
+    <footer id="stats-footer" class="bottom-bar hidden">
+      <button id="stats-settings-btn" class="btn btn-secondary full-width" type="button">Configurar meta diaria y tema</button>
+    </footer>
 
     <!-- Barra inferior en vista de mazos -->
     <footer id="decks-footer" class="bottom-bar">
@@ -508,6 +592,46 @@
     </div>
   </div>
 
+  <!-- Modal: Ajustes generales -->
+  <div id="global-settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="global-settings-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="global-settings-title">Ajustes generales</h2>
+        <button class="modal-close" type="button" data-close="global-settings-modal" aria-label="Cerrar">×</button>
+      </div>
+      <form id="global-settings-form">
+        <div class="modal-body">
+          <label class="field-label" for="global-theme-select">Tema de color</label>
+          <select id="global-theme-select" class="input-field">
+            <option value="dark">Oscuro estándar</option>
+            <option value="oled">Negro puro (OLED iPhone)</option>
+            <option value="light">Claro</option>
+          </select>
+
+          <label class="field-label" for="global-font-scale">Tamaño de letra en tarjetas</label>
+          <select id="global-font-scale" class="input-field">
+            <option value="0.88">Pequeño</option>
+            <option value="1">Normal</option>
+            <option value="1.15">Grande</option>
+            <option value="1.3">Extra grande</option>
+          </select>
+
+          <label class="field-label" for="global-daily-goal">Meta diaria de repasos</label>
+          <input type="number" id="global-daily-goal" class="input-field" min="1" max="1000" inputmode="numeric" />
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="global-swipe-enabled" />
+            <span>Permitir gestos táctiles (deslizar tarjeta)</span>
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-secondary" type="button" data-close="global-settings-modal">Cancelar</button>
+          <button class="btn btn-primary" type="submit">Guardar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Modal: Diálogo personalizado -->
   <div id="dialog-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
     <div class="modal-card">
@@ -528,6 +652,6 @@
   <!-- Input oculto para restaurar respaldo JSON -->
   <input type="file" id="json-file-input" accept=".json,application/json" class="hidden" />
 
-  <script src="app.js?v=10"></script>
+  <script src="app.js?v=11"></script>
 </body>
 </html>

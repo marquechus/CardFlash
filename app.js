@@ -67,13 +67,21 @@ const DEFAULT_GRAMMAR_NOTES = [
   }
 ];
 
+const DEFAULT_APP_SETTINGS = {
+  theme: "dark",
+  fontScale: 1,
+  dailyGoal: 20,
+  swipeEnabled: true
+};
+
 let db = {
-  schemaVersion: 3,
+  schemaVersion: 4,
   meta: { createdAt: Date.now(), lastBackupAt: null },
   decks: {},
   deckSettings: {},
   dailyStats: {},
-  grammar: []
+  grammar: [],
+  appSettings: { ...DEFAULT_APP_SETTINGS }
 };
 
 let storageBackend = "indexeddb";
@@ -479,7 +487,7 @@ function normalizeDatabase(raw) {
 
   const cleanDailyStats = {};
   if (raw.dailyStats && typeof raw.dailyStats === "object" && !Array.isArray(raw.dailyStats)) {
-    const keys = Object.keys(raw.dailyStats).sort().slice(-120);
+    const keys = Object.keys(raw.dailyStats).sort().slice(-400);
     for (const day of keys) {
       if (raw.dailyStats[day] && typeof raw.dailyStats[day] === "object") {
         cleanDailyStats[day] = raw.dailyStats[day];
@@ -499,8 +507,16 @@ function normalizeDatabase(raw) {
       }));
   }
 
+  const rawApp = raw.appSettings && typeof raw.appSettings === "object" ? raw.appSettings : {};
+  const cleanAppSettings = {
+    theme: ["dark", "oled", "light"].includes(rawApp.theme) ? rawApp.theme : "dark",
+    fontScale: clamp(Number(rawApp.fontScale) || 1, 0.85, 1.4),
+    dailyGoal: clamp(Number(rawApp.dailyGoal) || 20, 1, 1000),
+    swipeEnabled: typeof rawApp.swipeEnabled === "boolean" ? rawApp.swipeEnabled : true
+  };
+
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     meta: {
       createdAt: raw.meta?.createdAt || Date.now(),
       lastBackupAt: raw.meta?.lastBackupAt || null
@@ -508,7 +524,8 @@ function normalizeDatabase(raw) {
     decks: cleanDecks,
     deckSettings: cleanSettings,
     dailyStats: cleanDailyStats,
-    grammar: cleanGrammar
+    grammar: cleanGrammar,
+    appSettings: cleanAppSettings
   };
 }
 
@@ -891,8 +908,8 @@ function switchView(viewName, title = "Card Flash") {
   activeView = viewName;
   clearWaitingTimer();
 
-  const views = ["decks-view", "study-view", "browser-view", "grammar-view"];
-  const footers = ["decks-footer", "study-footer", "browser-footer", "grammar-footer"];
+  const views = ["decks-view", "study-view", "browser-view", "grammar-view", "stats-view"];
+  const footers = ["decks-footer", "study-footer", "browser-footer", "grammar-footer", "stats-footer"];
   views.forEach((id) => document.getElementById(id)?.classList.add("hidden"));
   footers.forEach((id) => document.getElementById(id)?.classList.add("hidden"));
 
@@ -2484,6 +2501,86 @@ on("study-ahead-btn", "click", () => showNextCard(true));
 on("study-extra-btn", "click", () => {
   if (currentDeckName) startStudy(currentDeckName, true);
 });
+on("study-custom-btn", "click", async () => {
+  if (!currentDeckName) return;
+  const choice = await showDialog({
+    title: "Estudio personalizado",
+    message: "Practica fuera del calendario normal:",
+    buttons: [
+      { label: "Repasar todo el mazo (Modo examen)", value: "cramAll", variant: "primary" },
+      { label: "Solo tarjetas difíciles / falladas", value: "cramHard", variant: "secondary" },
+      { label: "Adelantar repasos (próximos 3 días)", value: "ahead3", variant: "secondary" },
+      { label: "Cancelar", value: "cancel", variant: "secondary" }
+    ]
+  });
+  if (!choice || choice === "cancel") return;
+  startCustomStudy(currentDeckName, choice);
+});
+
+function startCustomStudy(deckName, mode) {
+  clearWaitingTimer();
+  currentDeckName = deckName;
+  undoStack = [];
+  updateUndoButton();
+
+  const now = Date.now();
+  const cards = (db.decks[deckName] || []).filter((c) => !c.suspended);
+  const settings = getDeckSettings(deckName);
+
+  if (mode === "ahead3") {
+    const horizon = now + 3 * DAY_MS;
+    const dueCards = cards
+      .filter((c) => c.state === "review" && (c.due || 0) <= horizon)
+      .sort((a, b) => (a.due || 0) - (b.due || 0));
+    if (dueCards.length === 0) {
+      showAlert("No hay repasos programados para los próximos 3 días en este mazo.", "Sin tarjetas");
+      return;
+    }
+    studySession = {
+      deckName,
+      ignoreLimits: true,
+      cramMode: false,
+      completedCount: 0,
+      learningQueue: [],
+      reviewQueue: dueCards,
+      newQueue: [],
+      interleaveCounter: 0
+    };
+    document.getElementById("study-algo-pill").textContent = "Adelanto 3d";
+    switchView("study", deckName);
+    showNextCard();
+    return;
+  }
+
+  let pool = mode === "cramHard"
+    ? cards.filter((c) => (c.lapses || 0) > 0 || (c.difficulty || 5) >= 6.5)
+    : [...cards];
+
+  if (pool.length === 0) {
+    showAlert(
+      mode === "cramHard"
+        ? "Todavía no tienes tarjetas marcadas con fallos o dificultad alta en este mazo."
+        : "Este mazo no tiene tarjetas activas para practicar.",
+      "Sin tarjetas"
+    );
+    return;
+  }
+
+  shuffleArray(pool);
+  studySession = {
+    deckName,
+    ignoreLimits: true,
+    cramMode: true,
+    completedCount: 0,
+    learningQueue: [],
+    reviewQueue: pool,
+    newQueue: [],
+    interleaveCounter: 0
+  };
+  document.getElementById("study-algo-pill").textContent = mode === "cramHard" ? "Práctica difíciles" : "Modo examen";
+  switchView("study", deckName);
+  showNextCard();
+}
 
 function revealAnswer() {
   if (!currentCard || !showingFront || !currentDeckName) return;
@@ -2512,10 +2609,17 @@ function revealAnswer() {
   document.getElementById("rating-buttons").classList.remove("hidden");
 
   const now = Date.now();
-  document.getElementById("time-again").textContent = computeNextSchedule(currentCard, "again", settings, now).label;
-  document.getElementById("time-hard").textContent = computeNextSchedule(currentCard, "hard", settings, now).label;
-  document.getElementById("time-good").textContent = computeNextSchedule(currentCard, "good", settings, now).label;
-  document.getElementById("time-easy").textContent = computeNextSchedule(currentCard, "easy", settings, now).label;
+  if (studySession && studySession.cramMode) {
+    document.getElementById("time-again").textContent = "Repetir";
+    document.getElementById("time-hard").textContent = "Pasar";
+    document.getElementById("time-good").textContent = "Pasar";
+    document.getElementById("time-easy").textContent = "Pasar";
+  } else {
+    document.getElementById("time-again").textContent = computeNextSchedule(currentCard, "again", settings, now).label;
+    document.getElementById("time-hard").textContent = computeNextSchedule(currentCard, "hard", settings, now).label;
+    document.getElementById("time-good").textContent = computeNextSchedule(currentCard, "good", settings, now).label;
+    document.getElementById("time-easy").textContent = computeNextSchedule(currentCard, "easy", settings, now).label;
+  }
 }
 
 on("show-answer-btn", "click", revealAnswer);
@@ -2544,6 +2648,7 @@ on("flashcard", "keydown", (e) => {
   let horizontalLock = false;
 
   cardEl.addEventListener("touchstart", (e) => {
+    if (!db.appSettings?.swipeEnabled) return;
     if (showingFront || !currentCard || e.touches.length !== 1) return;
     startX = e.touches[0].clientX;
     startY = e.touches[0].clientY;
@@ -2715,13 +2820,26 @@ function rateCurrentCard(rate) {
 
   pushUndoSnapshot();
 
+  const today = getTodayDeckStats(currentDeckName);
+  today[rate] = (today[rate] || 0) + 1;
+
+  if (studySession.cramMode) {
+    removeCardFromQueues(currentCard.id);
+    if (rate === "again") {
+      studySession.reviewQueue.push(currentCard);
+    } else {
+      studySession.completedCount += 1;
+    }
+    saveDatabase();
+    showNextCard(false);
+    return;
+  }
+
   const { next } = computeNextSchedule(currentCard, rate, settings, now);
   Object.assign(currentCard, next);
 
-  const today = getTodayDeckStats(currentDeckName);
   if (wasNew) today.newStudied = (today.newStudied || 0) + 1;
   else if (wasReview) today.reviewed = (today.reviewed || 0) + 1;
-  today[rate] = (today[rate] || 0) + 1;
 
   removeCardFromQueues(currentCard.id);
   if (currentCard.state === "learning" || currentCard.state === "relearning") {
@@ -2818,6 +2936,280 @@ document.addEventListener("click", (e) => {
   if (topic) showAlert(topic.message, topic.title);
 });
 
+/* ---------------- Estadísticas, Racha y Mapa de Calor (Fase 4) ---------------- */
+
+function getDayActivity(dayKey, scopeDeck = "__all__") {
+  const dayObj = db.dailyStats?.[dayKey];
+  const res = { total: 0, again: 0, hard: 0, good: 0, easy: 0 };
+  if (!dayObj || typeof dayObj !== "object") return res;
+
+  const entries = scopeDeck === "__all__"
+    ? Object.values(dayObj)
+    : (dayObj[scopeDeck] ? [dayObj[scopeDeck]] : []);
+
+  for (const st of entries) {
+    if (!st || typeof st !== "object") continue;
+    const again = Number(st.again) || 0;
+    const hard = Number(st.hard) || 0;
+    const good = Number(st.good) || 0;
+    const easy = Number(st.easy) || 0;
+    res.again += again;
+    res.hard += hard;
+    res.good += good;
+    res.easy += easy;
+    res.total += again + hard + good + easy;
+  }
+  return res;
+}
+
+function shiftLocalDayKey(baseDate, deltaDays) {
+  const d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + deltaDays);
+  return getLocalDayKey(d.getTime());
+}
+
+function computeStreaks(scopeDeck = "__all__") {
+  const today = new Date();
+  const todayKey = getLocalDayKey(today.getTime());
+  const yestKey = shiftLocalDayKey(today, -1);
+
+  let current = 0;
+  let offset = getDayActivity(todayKey, scopeDeck).total > 0 ? 0 : (getDayActivity(yestKey, scopeDeck).total > 0 ? -1 : null);
+  if (offset !== null) {
+    while (getDayActivity(shiftLocalDayKey(today, offset), scopeDeck).total > 0) {
+      current++;
+      offset--;
+      if (current > 400) break;
+    }
+  }
+
+  const allKeys = Object.keys(db.dailyStats || {}).sort();
+  let best = current;
+  let run = 0;
+  let prevDate = null;
+  for (const k of allKeys) {
+    if (getDayActivity(k, scopeDeck).total <= 0) continue;
+    const parts = k.split("-").map(Number);
+    const curDate = new Date(parts[0], parts[1] - 1, parts[2]);
+    if (prevDate) {
+      const diffDays = Math.round((curDate.getTime() - prevDate.getTime()) / DAY_MS);
+      run = diffDays === 1 ? run + 1 : 1;
+    } else {
+      run = 1;
+    }
+    if (run > best) best = run;
+    prevDate = curDate;
+  }
+
+  return { current, best };
+}
+
+function openStatsView() {
+  const sel = document.getElementById("stats-deck-select");
+  if (sel) {
+    sel.innerHTML = `<option value="__all__">Todos los mazos</option>`;
+    Object.keys(db.decks).forEach((name) => {
+      const opt = document.createElement("option");
+      opt.value = name;
+      opt.textContent = name;
+      sel.appendChild(opt);
+    });
+    sel.value = "__all__";
+  }
+  switchView("stats", "Estadísticas");
+  renderStatsView();
+}
+
+on("open-stats-btn", "click", openStatsView);
+on("menu-stats", "click", () => {
+  toggleDropdown(false);
+  openStatsView();
+});
+on("stats-deck-select", "change", renderStatsView);
+
+function renderStatsView() {
+  const scopeDeck = document.getElementById("stats-deck-select")?.value || "__all__";
+  const today = new Date();
+  const todayKey = getLocalDayKey(today.getTime());
+  const dailyGoal = db.appSettings?.dailyGoal || 20;
+
+  // 1) Racha y meta diaria
+  const { current, best } = computeStreaks(scopeDeck);
+  document.getElementById("stat-streak-now").textContent = `${current} ${current === 1 ? "día" : "días"}`;
+  document.getElementById("stat-streak-best").textContent = `Mejor: ${best} ${best === 1 ? "día" : "días"}`;
+
+  const todayAct = getDayActivity(todayKey, scopeDeck);
+  const goalPct = Math.min(100, Math.round((todayAct.total / dailyGoal) * 100));
+  document.getElementById("stat-today-goal").textContent = `${todayAct.total} / ${dailyGoal}`;
+  document.getElementById("stat-today-pct").textContent = `${goalPct}% de tu meta diaria`;
+
+  // 2) Retención últimos 30 días
+  let rev30 = 0;
+  let pass30 = 0;
+  let ag30 = 0;
+  let ha30 = 0;
+  let go30 = 0;
+  let ea30 = 0;
+  for (let i = 0; i < 30; i++) {
+    const a = getDayActivity(shiftLocalDayKey(today, -i), scopeDeck);
+    rev30 += a.total;
+    pass30 += a.hard + a.good + a.easy;
+    ag30 += a.again;
+    ha30 += a.hard;
+    go30 += a.good;
+    ea30 += a.easy;
+  }
+  document.getElementById("stat-retention-30d").textContent = rev30 > 0 ? `${Math.round((pass30 / rev30) * 100)}%` : "—";
+  document.getElementById("stat-reviews-30d").textContent = `${rev30} repasos (30d)`;
+
+  // 3) Tarjetas del alcance
+  const cards = scopeDeck === "__all__"
+    ? Object.values(db.decks).flat()
+    : (db.decks[scopeDeck] || []);
+  let nNew = 0;
+  let nLearn = 0;
+  let nYoung = 0;
+  let nMature = 0;
+  let nSusp = 0;
+  for (const c of cards) {
+    if (c.suspended) { nSusp++; continue; }
+    if (c.state === "new") nNew++;
+    else if (c.state === "learning" || c.state === "relearning") nLearn++;
+    else if ((c.interval || 0) >= 21) nMature++;
+    else nYoung++;
+  }
+  document.getElementById("stat-mature-count").textContent = String(nMature);
+  document.getElementById("stat-total-cards").textContent = `de ${cards.length} tarjetas`;
+
+  // 4) Mapa de calor (últimas 16 semanas = 112 días)
+  const hmGrid = document.getElementById("heatmap-grid");
+  const hmDetail = document.getElementById("heatmap-day-detail");
+  if (hmGrid) {
+    hmGrid.innerHTML = "";
+    if (hmDetail) hmDetail.textContent = "Toca un día";
+    const totalDays = 112;
+    for (let i = totalDays - 1; i >= 0; i--) {
+      const k = shiftLocalDayKey(today, -i);
+      const act = getDayActivity(k, scopeDeck);
+      const lvl = act.total === 0 ? 0 : act.total <= 5 ? 1 : act.total <= 15 ? 2 : act.total <= 35 ? 3 : 4;
+      const cell = document.createElement("button");
+      cell.type = "button";
+      cell.className = `hm-cell hm-l${lvl}`;
+      cell.setAttribute("aria-label", `${k}: ${act.total} repasos`);
+      cell.addEventListener("click", () => {
+        hmGrid.querySelectorAll(".hm-selected").forEach((el) => el.classList.remove("hm-selected"));
+        cell.classList.add("hm-selected");
+        const pct = act.total > 0 ? Math.round(((act.hard + act.good + act.easy) / act.total) * 100) : 0;
+        if (hmDetail) {
+          hmDetail.textContent = act.total > 0
+            ? `${k}: ${act.total} repasos (${pct}% acierto)`
+            : `${k}: 0 repasos`;
+        }
+      });
+      hmGrid.appendChild(cell);
+    }
+    hmGrid.scrollLeft = hmGrid.scrollWidth;
+  }
+
+  // 5) Previsión próximos 7 días
+  const forecastEl = document.getElementById("forecast-bars");
+  if (forecastEl) {
+    const endToday = getEndOfLocalDay(today.getTime());
+    const counts = [0, 0, 0, 0, 0, 0, 0];
+    for (const c of cards) {
+      if (c.suspended || c.state === "new") continue;
+      const due = c.due || 0;
+      if (due <= endToday) {
+        counts[0]++;
+      } else {
+        const diffDays = Math.ceil((due - endToday) / DAY_MS);
+        if (diffDays >= 1 && diffDays <= 6) counts[diffDays]++;
+      }
+    }
+    const maxVal = Math.max(1, ...counts);
+    const dayNames = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+    forecastEl.innerHTML = counts
+      .map((cnt, idx) => {
+        const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + idx);
+        const label = idx === 0 ? "Hoy" : idx === 1 ? "Mañana" : `${dayNames[d.getDay()]} ${d.getDate()}`;
+        const widthPct = Math.round((cnt / maxVal) * 100);
+        return `
+          <div class="forecast-row">
+            <span>${label}</span>
+            <div class="forecast-track"><div class="forecast-fill" style="width:${widthPct}%"></div></div>
+            <span class="forecast-count">${cnt}</span>
+          </div>`;
+      })
+      .join("");
+  }
+
+  // 6) Desglose de tarjetas y respuestas
+  const breakdownEl = document.getElementById("card-breakdown");
+  if (breakdownEl) {
+    breakdownEl.innerHTML = `
+      <div class="breakdown-row"><span class="stat-new">Nuevas</span><strong>${nNew}</strong></div>
+      <div class="breakdown-row"><span class="stat-learn">Aprendiendo</span><strong>${nLearn}</strong></div>
+      <div class="breakdown-row"><span>Jóvenes (&lt;21 días)</span><strong>${nYoung}</strong></div>
+      <div class="breakdown-row"><span class="stat-review">Maduras (≥21 días)</span><strong>${nMature}</strong></div>
+      <div class="breakdown-row"><span>Suspendidas</span><strong>${nSusp}</strong></div>
+      <div class="breakdown-row"><span>Respuestas (30d): Otra / Dif / Bien / Fácil</span><strong>${ag30} / ${ha30} / ${go30} / ${ea30}</strong></div>`;
+  }
+}
+
+/* ---------------- Ajustes globales (Tema, fuente, meta diaria, swipe) ---------------- */
+
+function applyAppSettings() {
+  const s = db.appSettings || DEFAULT_APP_SETTINGS;
+  const htmlEl = document.documentElement;
+  const bodyEl = document.body;
+
+  htmlEl.classList.remove("theme-oled", "theme-light");
+  bodyEl.classList.remove("theme-oled", "theme-light");
+  if (s.theme === "oled") {
+    htmlEl.classList.add("theme-oled");
+    bodyEl.classList.add("theme-oled");
+  } else if (s.theme === "light") {
+    htmlEl.classList.add("theme-light");
+    bodyEl.classList.add("theme-light");
+  }
+
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute("content", s.theme === "oled" ? "#000000" : s.theme === "light" ? "#f3f4f6" : "#181818");
+  }
+
+  htmlEl.style.setProperty("--card-font-scale", String(s.fontScale || 1));
+}
+
+function openGlobalSettingsModal() {
+  const s = db.appSettings || DEFAULT_APP_SETTINGS;
+  document.getElementById("global-theme-select").value = s.theme || "dark";
+  document.getElementById("global-font-scale").value = String(s.fontScale || 1);
+  document.getElementById("global-daily-goal").value = s.dailyGoal || 20;
+  document.getElementById("global-swipe-enabled").checked = s.swipeEnabled !== false;
+  openModal("global-settings-modal");
+}
+
+on("menu-global-settings", "click", () => {
+  toggleDropdown(false);
+  openGlobalSettingsModal();
+});
+on("stats-settings-btn", "click", openGlobalSettingsModal);
+
+on("global-settings-form", "submit", async (e) => {
+  e.preventDefault();
+  db.appSettings = {
+    theme: document.getElementById("global-theme-select").value,
+    fontScale: clamp(Number(document.getElementById("global-font-scale").value) || 1, 0.85, 1.4),
+    dailyGoal: clamp(Number(document.getElementById("global-daily-goal").value) || 20, 1, 1000),
+    swipeEnabled: document.getElementById("global-swipe-enabled").checked
+  };
+  applyAppSettings();
+  await saveDatabase();
+  if (activeView === "stats") renderStatsView();
+  closeModal("global-settings-modal");
+  showToast("Ajustes guardados", "success");
+});
+
 /* ---------------- Registro de Service Worker e inicio ---------------- */
 
 function registerServiceWorker() {
@@ -2842,9 +3234,11 @@ async function bootstrap() {
   updateOfflineBadge();
   registerServiceWorker();
   if (hydrateSyncFromLocalStorage()) {
+    applyAppSettings();
     renderDecks();
   }
   await initDatabase();
+  applyAppSettings();
   renderDecks();
 }
 
