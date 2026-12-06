@@ -78,10 +78,17 @@ const AVATAR_PRESETS = [
   { id: "slate", bg: "linear-gradient(135deg, #64748b, #334155)" }
 ];
 
+const FONT_STYLE_MAP = {
+  sans: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+  serif: 'Georgia, "New York", "Times New Roman", serif',
+  mono: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace'
+};
+
 const DEFAULT_APP_SETTINGS = {
   profileName: "Mi perfil",
   avatarPreset: "indigo",
   theme: "dark",
+  fontStyle: "sans",
   fontScale: 1,
   dailyGoal: 20,
   swipeEnabled: true
@@ -531,6 +538,7 @@ function normalizeDatabase(raw) {
     profileName: String(rawApp.profileName || "Mi perfil").trim().slice(0, 24) || "Mi perfil",
     avatarPreset: validPresetIds.has(rawApp.avatarPreset) ? rawApp.avatarPreset : "indigo",
     theme: ["dark", "oled", "light"].includes(rawApp.theme) ? rawApp.theme : "dark",
+    fontStyle: ["sans", "serif", "mono"].includes(rawApp.fontStyle) ? rawApp.fontStyle : "sans",
     fontScale: clamp(Number(rawApp.fontScale) || 1, 0.85, 1.4),
     dailyGoal: clamp(Number(rawApp.dailyGoal) || 20, 1, 1000),
     swipeEnabled: typeof rawApp.swipeEnabled === "boolean" ? rawApp.swipeEnabled : true
@@ -925,6 +933,26 @@ function computeNextSchedule(card, rate, settings, now = Date.now()) {
 
 /* ---------------- Navegación entre vistas ---------------- */
 
+function playElementAnim(el, cls) {
+  if (!el) return;
+  el.classList.remove("view-anim-fade", "view-anim-slide", "card-anim-enter", "reveal-anim");
+  void el.offsetWidth;
+  el.classList.add(cls);
+}
+
+function triggerBoltCelebration() {
+  const el = document.getElementById("bolt-celebration");
+  if (!el) return;
+  el.classList.remove("hidden");
+  const svg = el.querySelector("svg");
+  if (svg) {
+    svg.style.animation = "none";
+    void svg.offsetWidth;
+    svg.style.animation = "";
+  }
+  setTimeout(() => el.classList.add("hidden"), 950);
+}
+
 function switchView(viewName, title = "Card Flash") {
   activeView = viewName;
   clearWaitingTimer();
@@ -937,7 +965,11 @@ function switchView(viewName, title = "Card Flash") {
   views.forEach((id) => document.getElementById(id)?.classList.add("hidden"));
   footers.forEach((id) => document.getElementById(id)?.classList.add("hidden"));
 
-  document.getElementById(`${viewName}-view`)?.classList.remove("hidden");
+  const targetView = document.getElementById(`${viewName}-view`);
+  if (targetView) {
+    targetView.classList.remove("hidden");
+    playElementAnim(targetView, isTopTab ? "view-anim-fade" : "view-anim-slide");
+  }
   document.getElementById(`${viewName}-footer`)?.classList.remove("hidden");
 
   document.getElementById("header-title").textContent = title;
@@ -970,8 +1002,6 @@ document.querySelectorAll("#floating-tabbar .tab-item").forEach((btn) => {
       renderDecks();
     } else if (tab === "grammar") {
       openGrammarView();
-    } else if (tab === "stats") {
-      openStatsView();
     } else if (tab === "settings") {
       openSettingsView();
     }
@@ -979,7 +1009,7 @@ document.querySelectorAll("#floating-tabbar .tab-item").forEach((btn) => {
 });
 
 on("streak-pill-btn", "click", () => {
-  openStatsView();
+  openStreakSheet();
 });
 
 on("back-btn", "click", () => {
@@ -2460,6 +2490,7 @@ function showNextCard(allowAheadLearning = false) {
   doneEl.classList.add("hidden");
   flashcardEl.classList.remove("hidden");
   flashcardEl.scrollTop = 0;
+  playElementAnim(flashcardEl, "card-anim-enter");
   if (editBtn) editBtn.disabled = false;
   if (actionsBtn) actionsBtn.disabled = false;
 
@@ -2606,9 +2637,13 @@ function revealAnswer() {
   }
 
   document.getElementById("card-divider").classList.remove("hidden");
-  document.getElementById("card-back").classList.remove("hidden");
+  const backEl = document.getElementById("card-back");
+  const rateGrid = document.getElementById("rating-buttons");
+  backEl.classList.remove("hidden");
   document.getElementById("show-answer-btn").classList.add("hidden");
-  document.getElementById("rating-buttons").classList.remove("hidden");
+  rateGrid.classList.remove("hidden");
+  playElementAnim(backEl, "reveal-anim");
+  playElementAnim(rateGrid, "reveal-anim");
 
   const now = Date.now();
   if (studySession && studySession.cramMode) {
@@ -2821,8 +2856,20 @@ function rateCurrentCard(rate) {
 
   pushUndoSnapshot();
 
+  const beforeTotal = getDayActivity(getLocalDayKey(), "__all__").total;
+  const dailyGoal = db.appSettings?.dailyGoal || 20;
+
   const today = getTodayDeckStats(currentDeckName);
   today[rate] = (today[rate] || 0) + 1;
+
+  const afterTotal = beforeTotal + 1;
+  if (beforeTotal === 0) {
+    triggerBoltCelebration();
+    showToast("¡Racha encendida hoy!", "success", 2400);
+  } else if (beforeTotal < dailyGoal && afterTotal >= dailyGoal) {
+    triggerBoltCelebration();
+    showToast("¡Meta diaria alcanzada!", "success", 2600);
+  }
 
   if (studySession.cramMode) {
     removeCardFromQueues(currentCard.id);
@@ -3073,17 +3120,6 @@ on("profile-hero-avatar-btn", "click", () => {
   document.getElementById("avatar-picker-row")?.classList.toggle("hidden");
 });
 
-document.querySelectorAll(".seg-btn[data-chart-mode]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    statsChartMode = btn.getAttribute("data-chart-mode") || "history";
-    document.querySelectorAll(".seg-btn[data-chart-mode]").forEach((b) => {
-      b.classList.toggle("active", b === btn);
-    });
-    const scopeDeck = document.getElementById("stats-deck-select")?.value || "__all__";
-    renderDynamicBarChart(scopeDeck);
-  });
-});
-
 function renderAvatarPicker() {
   const row = document.getElementById("avatar-picker-row");
   if (!row) return;
@@ -3105,9 +3141,97 @@ function renderAvatarPicker() {
   });
 }
 
+function openStreakSheet() {
+  const { current, best } = computeStreaks("__all__");
+  const today = new Date();
+  const todayKey = getLocalDayKey(today.getTime());
+  const todayTotal = getDayActivity(todayKey, "__all__").total;
+  const dailyGoal = db.appSettings?.dailyGoal || 20;
+  const isLit = todayTotal > 0;
+
+  const hero = document.getElementById("streak-sheet-hero");
+  if (hero) {
+    hero.classList.toggle("is-active", isLit);
+    hero.classList.toggle("is-inactive", !isLit);
+  }
+
+  const titleEl = document.getElementById("streak-sheet-title");
+  const msgEl = document.getElementById("streak-sheet-msg");
+  if (titleEl) {
+    titleEl.textContent = current > 0
+      ? `${current} ${current === 1 ? "día" : "días"} de racha`
+      : "Enciende tu racha hoy";
+  }
+  if (msgEl) {
+    if (isLit && todayTotal >= dailyGoal) {
+      msgEl.textContent = "¡Brutal! Has cumplido tu meta diaria y mantienes el rayo a tope.";
+    } else if (isLit) {
+      msgEl.textContent = "¡Racha encendida hoy! Te quedan unos repasos para completar tu meta.";
+    } else if (current > 0) {
+      msgEl.textContent = "Repasa al menos 1 tarjeta hoy para no perder tu racha actual.";
+    } else {
+      msgEl.textContent = "Haz tu primer repaso hoy para encender el rayo dorado.";
+    }
+  }
+
+  // Tira semanal Lunes -> Domingo
+  const weekEl = document.getElementById("streak-week-strip");
+  if (weekEl) {
+    const labels = ["L", "M", "X", "J", "V", "S", "D"];
+    const jsDay = today.getDay(); // 0=Dom..6=Sab
+    const mondayOffset = jsDay === 0 ? -6 : 1 - jsDay;
+    const checkSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+
+    weekEl.innerHTML = labels
+      .map((lbl, idx) => {
+        const dKey = shiftLocalDayKey(today, mondayOffset + idx);
+        const done = getDayActivity(dKey, "__all__").total > 0;
+        const isToday = dKey === todayKey;
+        return `
+          <div class="week-day-col ${done ? "is-done" : ""} ${isToday ? "is-today" : ""}">
+            <span class="week-day-label">${lbl}</span>
+            <span class="week-day-dot">${done ? checkSvg : ""}</span>
+          </div>`;
+      })
+      .join("");
+  }
+
+  const pct = Math.min(100, Math.round((todayTotal / dailyGoal) * 100));
+  document.getElementById("streak-energy-count").textContent = `${todayTotal} / ${dailyGoal} (${pct}%)`;
+  document.getElementById("streak-sheet-record").textContent = `Récord personal: ${best} ${best === 1 ? "día" : "días"}`;
+  const fillEl = document.getElementById("streak-energy-fill");
+  if (fillEl) {
+    fillEl.style.width = "0%";
+    requestAnimationFrame(() => {
+      fillEl.style.width = `${pct}%`;
+    });
+  }
+
+  const studyBtn = document.getElementById("streak-sheet-study-btn");
+  if (studyBtn) {
+    studyBtn.textContent = isLit ? "Seguir repasando" : "Encender racha ahora";
+  }
+
+  openModal("streak-sheet-modal");
+}
+
+on("streak-sheet-study-btn", "click", () => {
+  closeModal("streak-sheet-modal");
+  const deckNames = Object.keys(db.decks || {});
+  const deckWithDue = deckNames.find((name) => {
+    const c = getDeckCounts(name);
+    return c.newCount + c.learnCount + c.reviewCount > 0;
+  });
+  if (deckWithDue) {
+    startStudy(deckWithDue, false);
+  } else {
+    switchView("decks", "Card Flash");
+    renderDecks();
+  }
+});
+
 function renderDynamicBarChart(scopeDeck) {
   const container = document.getElementById("dynamic-bar-chart");
-  const titleEl = document.getElementById("barchart-title");
   const subEl = document.getElementById("barchart-subtitle");
   if (!container) return;
 
@@ -3116,79 +3240,58 @@ function renderDynamicBarChart(scopeDeck) {
   const shortDays = ["D", "L", "M", "X", "J", "V", "S"];
   const fullDays = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 
-  let items = [];
-  if (statsChartMode === "forecast") {
-    if (titleEl) titleEl.textContent = "Previsión de repasos";
-    if (subEl) subEl.textContent = "Tarjetas programadas para los próximos 7 días";
-    const cards = scopeDeck === "__all__" ? Object.values(db.decks).flat() : (db.decks[scopeDeck] || []);
-    const endToday = getEndOfLocalDay(today.getTime());
-    const counts = [0, 0, 0, 0, 0, 0, 0];
-    for (const c of cards) {
-      if (c.suspended || c.state === "new") continue;
-      const due = c.due || 0;
-      if (due <= endToday) counts[0]++;
-      else {
-        const diffDays = Math.ceil((due - endToday) / DAY_MS);
-        if (diffDays >= 1 && diffDays <= 6) counts[diffDays]++;
-      }
-    }
-    items = counts.map((val, idx) => {
-      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + idx);
-      const label = idx === 0 ? "Hoy" : idx === 1 ? "Mañ" : `${shortDays[d.getDay()]}${d.getDate()}`;
-      const detail = idx === 0
-        ? `Hoy: ${val} tarjetas programadas`
-        : idx === 1
-          ? `Mañana: ${val} tarjetas programadas`
-          : `${fullDays[d.getDay()]} ${d.getDate()}: ${val} tarjetas programadas`;
-      return { val, label, detail, isForecast: true };
+  if (subEl) subEl.textContent = "Toca una barra para ver el detalle";
+
+  const items = [];
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
+    const k = getLocalDayKey(d.getTime());
+    const act = getDayActivity(k, scopeDeck);
+    const pct = act.total > 0 ? Math.round(((act.hard + act.good + act.easy) / act.total) * 100) : 0;
+    items.push({
+      val: act.total,
+      label: i === 0 ? "Hoy" : shortDays[d.getDay()],
+      detail: act.total > 0
+        ? `${fullDays[d.getDay()]} ${d.getDate()}: ${act.total} repasos · ${pct}% acierto`
+        : `${fullDays[d.getDay()]} ${d.getDate()}: 0 repasos`
     });
-  } else {
-    if (titleEl) titleEl.textContent = "Actividad reciente";
-    if (subEl) subEl.textContent = "Toca una barra para ver el detalle";
-    for (let i = 13; i >= 0; i--) {
-      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
-      const k = getLocalDayKey(d.getTime());
-      const act = getDayActivity(k, scopeDeck);
-      const pct = act.total > 0 ? Math.round(((act.hard + act.good + act.easy) / act.total) * 100) : 0;
-      items.push({
-        val: act.total,
-        label: i === 0 ? "Hoy" : shortDays[d.getDay()],
-        detail: act.total > 0
-          ? `${fullDays[d.getDay()]} ${d.getDate()}: ${act.total} repasos · ${pct}% acierto`
-          : `${fullDays[d.getDay()]} ${d.getDate()}: 0 repasos`,
-        isForecast: false
-      });
-    }
   }
 
-  const maxVal = Math.max(statsChartMode === "history" ? dailyGoal : 5, ...items.map((it) => it.val), 1);
+  const maxVal = Math.max(dailyGoal, ...items.map((it) => it.val), 1);
   container.innerHTML = "";
 
-  if (statsChartMode === "history") {
-    const goalBottomPx = 22 + Math.round((dailyGoal / maxVal) * 94);
-    const line = document.createElement("div");
-    line.className = "chart-goal-line";
-    line.style.bottom = `${Math.min(116, goalBottomPx)}px`;
-    line.innerHTML = `<span class="chart-goal-tag">Meta ${dailyGoal}</span>`;
-    container.appendChild(line);
-  }
+  const goalBottomPx = 22 + Math.round((dailyGoal / maxVal) * 94);
+  const line = document.createElement("div");
+  line.className = "chart-goal-line";
+  line.style.bottom = `${Math.min(116, goalBottomPx)}px`;
+  line.innerHTML = `<span class="chart-goal-tag">Meta ${dailyGoal}</span>`;
+  container.appendChild(line);
 
+  const fills = [];
   items.forEach((it, idx) => {
     const col = document.createElement("button");
     col.type = "button";
-    col.className = `vbar-col ${idx === items.length - 1 && !it.isForecast ? "selected" : ""}`;
+    col.className = `vbar-col ${idx === items.length - 1 ? "selected" : ""}`;
     const heightPct = it.val > 0 ? Math.max(8, Math.round((it.val / maxVal) * 100)) : 0;
     col.innerHTML = `
       <div class="vbar-track">
-        <div class="vbar-fill ${it.isForecast ? "mode-forecast" : ""} ${it.val === 0 ? "is-zero" : ""}" style="height:${heightPct}%"></div>
+        <div class="vbar-fill ${it.val === 0 ? "is-zero" : ""}" style="height:0%"></div>
       </div>
       <span class="vbar-label">${it.label}</span>`;
+    const fill = col.querySelector(".vbar-fill");
+    if (fill) fills.push({ fill, heightPct });
     col.addEventListener("click", () => {
       container.querySelectorAll(".vbar-col.selected").forEach((el) => el.classList.remove("selected"));
       col.classList.add("selected");
       if (subEl) subEl.textContent = it.detail;
     });
     container.appendChild(col);
+  });
+
+  requestAnimationFrame(() => {
+    fills.forEach(({ fill, heightPct }) => {
+      fill.style.height = `${heightPct}%`;
+    });
   });
 }
 
@@ -3262,7 +3365,10 @@ function renderStatsView() {
   const ringEl = document.getElementById("goal-ring-progress");
   if (ringEl) {
     const circ = 2 * Math.PI * 44;
-    ringEl.style.strokeDashoffset = String(circ * (1 - goalPct / 100));
+    ringEl.style.strokeDashoffset = String(circ);
+    requestAnimationFrame(() => {
+      ringEl.style.strokeDashoffset = String(circ * (1 - goalPct / 100));
+    });
   }
 
   // 3) Retención y desglose últimos 30 días
@@ -3391,7 +3497,22 @@ function applyAppSettings() {
   }
 
   htmlEl.style.setProperty("--card-font-scale", String(s.fontScale || 1));
+  htmlEl.style.setProperty("--card-font-family", FONT_STYLE_MAP[s.fontStyle] || FONT_STYLE_MAP.sans);
+
+  document.querySelectorAll("#font-style-grid .font-style-card").forEach((btn) => {
+    btn.classList.toggle("active", btn.getAttribute("data-font-style") === (s.fontStyle || "sans"));
+  });
 }
+
+document.querySelectorAll("#font-style-grid .font-style-card").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const style = btn.getAttribute("data-font-style") || "sans";
+    db.appSettings = { ...(db.appSettings || DEFAULT_APP_SETTINGS), fontStyle: style };
+    applyAppSettings();
+    await saveDatabase();
+    showToast("Tipografía actualizada", "success", 1400);
+  });
+});
 
 function openSettingsView() {
   const s = db.appSettings || DEFAULT_APP_SETTINGS;
@@ -3401,6 +3522,7 @@ function openSettingsView() {
   document.getElementById("global-font-scale").value = String(s.fontScale || 1);
   document.getElementById("global-daily-goal").value = s.dailyGoal || 20;
   document.getElementById("global-swipe-enabled").checked = s.swipeEnabled !== false;
+  applyAppSettings();
   renderSettingsStorageCard();
   switchView("settings", "Ajustes");
 }
@@ -3434,6 +3556,7 @@ async function saveGlobalSettingsLive() {
     profileName: String(rawName || "Mi perfil").trim().slice(0, 24) || "Mi perfil",
     avatarPreset: db.appSettings?.avatarPreset || "indigo",
     theme: document.getElementById("global-theme-select").value,
+    fontStyle: db.appSettings?.fontStyle || "sans",
     fontScale: clamp(Number(document.getElementById("global-font-scale").value) || 1, 0.85, 1.4),
     dailyGoal: clamp(Number(document.getElementById("global-daily-goal").value) || 20, 1, 1000),
     swipeEnabled: document.getElementById("global-swipe-enabled").checked
@@ -3471,6 +3594,9 @@ function registerServiceWorker() {
 }
 
 async function bootstrap() {
+  if (window.navigator && window.navigator.standalone === true) {
+    document.documentElement.classList.add("ios-standalone");
+  }
   updateOfflineBadge();
   registerServiceWorker();
   if (hydrateSyncFromLocalStorage()) {

@@ -17,6 +17,7 @@
   --gender-f: #fb7185;
   --gender-n: #4ade80;
   --card-font-scale: 1;
+  --card-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 
 html.theme-oled,
@@ -76,6 +77,7 @@ html {
   background-color: var(--bg-main);
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
   overscroll-behavior: none;
 }
@@ -86,6 +88,7 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
   overscroll-behavior: none;
   display: flex;
@@ -93,6 +96,23 @@ body {
   touch-action: manipulation;
   -webkit-user-select: none;
   user-select: none;
+}
+
+/* Fix real para iOS PWA Home Screen (100dvh recorta la altura en black-translucent) */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html,
+  body,
+  .app-container {
+    height: 100vh !important;
+    min-height: 100vh !important;
+  }
+}
+
+html.ios-standalone,
+html.ios-standalone body,
+html.ios-standalone .app-container {
+  height: 100vh !important;
+  min-height: 100vh !important;
 }
 
 input,
@@ -996,6 +1016,7 @@ body.theme-light .tab-item.active {
 }
 
 .card-front {
+  font-family: var(--card-font-family);
   font-size: calc(1.55rem * var(--card-font-scale));
   font-weight: 700;
   line-height: 1.35;
@@ -1055,6 +1076,7 @@ body.theme-light .tab-item.active {
 }
 
 .card-back {
+  font-family: var(--card-font-family);
   font-size: calc(1.12rem * var(--card-font-scale));
   line-height: 1.55;
   color: #e5e7eb;
@@ -2103,4 +2125,361 @@ body.theme-light .hm-l4 { background: #15803d; box-shadow: none; }
   margin-top: 8px;
   font-size: 0.72rem;
   color: var(--text-secondary);
+}
+
+/* Selector tipográfico (Sans / Serif / Mono) + Vista previa en vivo (Fase 5.3) */
+.font-style-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.font-style-card {
+  background: var(--bg-input);
+  border: 1.5px solid var(--border-color);
+  border-radius: 13px;
+  padding: 10px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.1s ease;
+}
+
+.font-style-card:active {
+  transform: scale(0.96);
+}
+
+.font-style-card.active {
+  border-color: var(--accent-blue);
+  background: rgba(91, 141, 239, 0.16);
+}
+
+.font-sample {
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.font-sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+.font-serif { font-family: Georgia, "New York", "Times New Roman", serif; }
+.font-mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+
+.font-name {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.font-live-preview {
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  padding: 14px 12px;
+  text-align: center;
+}
+
+.font-live-preview-front {
+  font-family: var(--card-font-family);
+  font-size: calc(1.22rem * var(--card-font-scale));
+  font-weight: 700;
+  line-height: 1.3;
+  margin-bottom: 5px;
+}
+
+.font-live-preview-back {
+  font-family: var(--card-font-family);
+  font-size: calc(0.92rem * var(--card-font-scale));
+  color: var(--text-secondary);
+}
+
+/* Transiciones fluidas tipo iOS (sin saltos secos) */
+.view-anim-fade {
+  animation: viewFadeIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.view-anim-slide {
+  animation: viewSlidePush 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.card-anim-enter {
+  animation: cardSlideUp 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reveal-anim {
+  animation: revealFadeUp 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes viewFadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes viewSlidePush {
+  from { opacity: 0; transform: translateX(22px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes cardSlideUp {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes revealFadeUp {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Bottom Sheet estilo iOS (Panel del Rayo ⚡ y menús de acción) */
+.sheet-backdrop {
+  align-items: flex-end;
+  padding: 0;
+}
+
+.sheet-card,
+.sheet-dialog-card {
+  width: 100%;
+  max-width: 520px;
+  border-radius: 26px 26px 0 0;
+  border-bottom: none;
+  padding: 12px 20px calc(env(safe-area-inset-bottom) + 22px);
+  background: #202024;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 -16px 40px rgba(0, 0, 0, 0.65);
+  position: relative;
+  animation: sheetSlideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+body.theme-light .sheet-card,
+body.theme-light .sheet-dialog-card {
+  background: #ffffff;
+  border-color: rgba(17, 24, 39, 0.1);
+}
+
+.sheet-handle {
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(156, 163, 175, 0.38);
+  margin: 0 auto 14px;
+}
+
+.sheet-close-btn {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(156, 163, 175, 0.15);
+  color: var(--text-secondary);
+  font-size: 1.35rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+@keyframes sheetSlideUp {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+/* Contenido del Bottom Sheet de Racha ⚡ */
+.streak-sheet-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin-bottom: 18px;
+}
+
+.streak-sheet-bolt-ring {
+  width: 88px;
+  height: 88px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 12px;
+  background: rgba(156, 163, 175, 0.12);
+  border: 1px solid rgba(156, 163, 175, 0.22);
+}
+
+.streak-sheet-hero.is-active .streak-sheet-bolt-ring {
+  background: radial-gradient(circle, rgba(255, 196, 0, 0.26) 0%, rgba(255, 115, 0, 0.08) 70%);
+  border-color: rgba(255, 184, 0, 0.45);
+  box-shadow: 0 0 28px rgba(255, 166, 0, 0.28);
+}
+
+.streak-sheet-hero.is-inactive .sheet-bolt-glow,
+.streak-sheet-hero.is-inactive .sheet-bolt-spark {
+  opacity: 0;
+  fill: none;
+}
+
+.streak-sheet-hero.is-inactive .sheet-bolt-body {
+  fill: url(#sheetBoltOff);
+  stroke: rgba(15, 23, 42, 0.45);
+  stroke-width: 1.2;
+}
+
+.streak-sheet-hero.is-inactive .sheet-bolt-core {
+  fill: rgba(255, 255, 255, 0.2);
+}
+
+.streak-sheet-hero.is-active .sheet-bolt-glow {
+  fill: rgba(255, 174, 0, 0.4);
+  filter: blur(4px);
+  animation: boltPulse 2.4s ease-in-out infinite;
+}
+
+.streak-sheet-hero.is-active .sheet-bolt-body {
+  fill: url(#sheetBoltGrad);
+  stroke: #b45309;
+  stroke-width: 1.1;
+}
+
+.streak-sheet-hero.is-active .sheet-bolt-core {
+  fill: url(#sheetBoltCore);
+}
+
+.streak-sheet-hero.is-active .sheet-bolt-spark {
+  fill: #ffe066;
+  animation: sparkTwinkle 2.1s ease-in-out infinite;
+}
+
+.streak-sheet-hero.is-active .sheet-spark-2 {
+  fill: #ff9f1c;
+  animation-delay: 0.8s;
+}
+
+.streak-sheet-num {
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  margin-bottom: 4px;
+}
+
+.streak-sheet-sub {
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+  max-width: 300px;
+  line-height: 1.4;
+}
+
+.streak-week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.week-day-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.week-day-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.week-day-col.is-today .week-day-label {
+  color: var(--text-primary);
+}
+
+.week-day-dot {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: rgba(156, 163, 175, 0.14);
+  border: 1.5px solid transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+}
+
+.week-day-col.is-today .week-day-dot {
+  border-color: rgba(255, 184, 0, 0.55);
+}
+
+.week-day-col.is-done .week-day-dot {
+  background: linear-gradient(135deg, #fbbf24, #f97316);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(249, 115, 22, 0.35);
+}
+
+.streak-energy-card {
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 15px;
+  padding: 13px 14px;
+  margin-bottom: 16px;
+}
+
+.streak-energy-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.84rem;
+  margin-bottom: 8px;
+}
+
+.streak-energy-track {
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(156, 163, 175, 0.18);
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.streak-energy-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #fbbf24, #f97316);
+  transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.streak-energy-foot {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.sheet-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Destello breve de celebración ⚡ */
+.bolt-celebration {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 400;
+}
+
+.bolt-celebration svg {
+  filter: drop-shadow(0 0 22px rgba(255, 184, 0, 0.8));
+  animation: boltCelebratePop 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes boltCelebratePop {
+  0% { opacity: 0; transform: scale(0.4) rotate(-14deg); }
+  35% { opacity: 1; transform: scale(1.22) rotate(6deg); }
+  65% { opacity: 1; transform: scale(1) rotate(0deg); }
+  100% { opacity: 0; transform: scale(1.35) translateY(-18px); }
 }
