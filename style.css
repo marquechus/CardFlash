@@ -200,67 +200,341 @@ textarea {
   cursor: not-allowed;
 }
 
-/* Menú desplegable animado */
-.menu-wrapper {
-  position: relative;
-  flex-shrink: 0;
+/* Insignia de Racha con Rayo SVG personalizado */
+.streak-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 38px;
+  padding: 0 12px 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.dropdown-menu {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  min-width: 245px;
-  background: #262626;
-  border: 1px solid #3c3c3c;
-  border-radius: 14px;
-  padding: 6px;
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.6);
-  z-index: 120;
+.streak-pill:active {
+  transform: scale(0.94);
+}
+
+.streak-bolt-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+}
+
+.streak-bolt-svg {
+  overflow: visible;
+}
+
+.streak-pill.is-inactive .bolt-glow,
+.streak-pill.is-inactive .bolt-spark {
+  fill: none;
   opacity: 0;
-  transform: translateY(-10px) scale(0.96);
-  transform-origin: top right;
-  pointer-events: none;
-  transition: opacity 0.24s cubic-bezier(0.16, 1, 0.3, 1),
-              transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.dropdown-menu.open {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-  pointer-events: auto;
+.streak-pill.is-active .bolt-spark {
+  fill: #ffe066;
+  animation: sparkTwinkle 2.2s ease-in-out infinite;
 }
 
-.dropdown-item {
+.streak-pill.is-active .bolt-spark-2 {
+  fill: #ff9f1c;
+  animation-delay: 0.9s;
+}
+
+@keyframes sparkTwinkle {
+  0%, 100% { opacity: 0.35; transform: scale(0.8); transform-origin: center; }
+  50% { opacity: 1; transform: scale(1.15); transform-origin: center; }
+}
+
+.streak-pill.is-inactive .bolt-body {
+  fill: url(#boltInactiveGrad);
+  stroke: rgba(15, 23, 42, 0.45);
+  stroke-width: 1.2;
+}
+
+.streak-pill.is-inactive .bolt-core {
+  fill: rgba(255, 255, 255, 0.22);
+}
+
+.streak-pill.is-active {
+  background: linear-gradient(135deg, rgba(255, 196, 0, 0.18), rgba(255, 115, 0, 0.12));
+  border-color: rgba(255, 184, 0, 0.45);
+  color: #ffd166;
+  box-shadow: 0 4px 16px rgba(255, 153, 0, 0.22);
+}
+
+body.theme-light .streak-pill.is-active {
+  background: linear-gradient(135deg, rgba(255, 196, 0, 0.22), rgba(255, 130, 0, 0.12));
+  border-color: rgba(245, 158, 11, 0.5);
+  color: #d97706;
+  box-shadow: 0 4px 14px rgba(245, 158, 11, 0.2);
+}
+
+.streak-pill.is-active .bolt-glow {
+  fill: rgba(255, 174, 0, 0.35);
+  filter: blur(3.5px);
+  animation: boltPulse 2.6s ease-in-out infinite;
+}
+
+.streak-pill.is-active .bolt-body {
+  fill: url(#boltActiveGrad);
+  stroke: #b45309;
+  stroke-width: 1.1;
+}
+
+.streak-pill.is-active .bolt-core {
+  fill: url(#boltActiveCore);
+}
+
+.streak-pill-num {
+  font-size: 0.96rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+@keyframes boltPulse {
+  0%, 100% { opacity: 0.55; transform: scale(1); transform-origin: center; }
+  50% { opacity: 0.95; transform: scale(1.07); transform-origin: center; }
+}
+
+/* Acciones rápidas en Mazos / Gramática */
+.quick-actions-row {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.toolbar-search-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toolbar-search-action .input-field {
+  margin-top: 0;
+  flex: 1;
+}
+
+.quick-pill-btn {
+  flex: 1;
+  border: none;
+  border-radius: 13px;
+  padding: 11px 14px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.1s ease, opacity 0.15s ease;
+}
+
+.quick-pill-btn:active {
+  transform: scale(0.97);
+}
+
+.quick-pill-primary {
+  background: var(--accent-blue);
+  color: #ffffff;
+}
+
+.quick-pill-secondary {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+}
+
+.btn-shrink {
+  flex: 0 0 auto;
+  padding: 11px 15px;
+}
+
+.col-action-spacer-compact {
+  width: 8px;
+}
+
+/* Barra inferior flotante en cápsula (estilo Gentler Streak) */
+.floating-tabbar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 12px);
+  transform: translateX(-50%);
+  width: min(calc(100% - 28px), 472px);
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 6px;
+  border-radius: 999px;
+  background: rgba(34, 34, 38, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  z-index: 150;
+}
+
+body.theme-oled .floating-tabbar {
+  background: rgba(18, 18, 22, 0.9);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+body.theme-light .floating-tabbar {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(17, 24, 39, 0.08);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+}
+
+.tab-item {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: 999px;
+  padding: 8px 4px 7px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, transform 0.12s ease;
+}
+
+.tab-item:active {
+  transform: scale(0.94);
+}
+
+.tab-item.active {
+  background: rgba(91, 141, 239, 0.22);
+  color: #93c5fd;
+}
+
+body.theme-light .tab-item.active {
+  background: rgba(37, 99, 235, 0.13);
+  color: #2563eb;
+}
+
+.tab-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.has-floating-nav {
+  padding-bottom: 88px !important;
+}
+
+/* Vista Ajustes organizada (estilo Mochi / iOS grouped) */
+.settings-scroll-area {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.settings-group-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+  margin: 0 0 8px 6px;
+}
+
+.settings-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settings-action-list {
+  padding: 4px 14px;
+  gap: 0;
+}
+
+.settings-row-btn {
   width: 100%;
   background: transparent;
   border: none;
   color: var(--text-primary);
-  font-size: 0.94rem;
-  font-weight: 500;
-  padding: 12px 12px;
-  border-radius: 10px;
+  padding: 13px 2px;
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 12px;
   text-align: left;
   cursor: pointer;
-  transition: background 0.15s ease;
 }
 
-.dropdown-item:hover,
-.dropdown-item:active {
-  background: #333333;
+.settings-row-btn:active {
+  opacity: 0.7;
 }
 
-.dropdown-icon {
-  font-size: 1.05rem;
+.settings-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
-.dropdown-divider {
+.settings-row-title {
+  font-size: 0.94rem;
+  font-weight: 600;
+}
+
+.settings-row-sub {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.settings-chevron {
+  font-size: 1.35rem;
+  color: var(--text-secondary);
+  line-height: 1;
+}
+
+.settings-divider {
   height: 1px;
   background: var(--border-color);
-  margin: 4px 8px;
+}
+
+.settings-field-row .field-label {
+  margin-top: 0;
+}
+
+.settings-toggle-row {
+  padding-top: 4px;
+}
+
+.settings-status-list {
+  gap: 8px;
+}
+
+.settings-status-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.85rem;
+}
+
+.settings-status-row span {
+  color: var(--text-secondary);
+}
+
+.settings-status-row strong {
+  color: var(--text-primary);
+  text-align: right;
 }
 
 /* Contenido principal y lista de mazos */
@@ -369,17 +643,18 @@ textarea {
 .deck-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-color);
-  border-radius: 14px;
-  padding: 15px 10px 15px 14px;
+  border-radius: 16px;
+  padding: 16px 10px 16px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
 }
 
 .deck-card:active {
   background: var(--bg-surface-hover);
+  transform: scale(0.99);
 }
 
 .deck-info {
@@ -1164,7 +1439,7 @@ textarea {
 .app-toast {
   position: fixed;
   left: 50%;
-  bottom: calc(env(safe-area-inset-bottom) + 84px);
+  bottom: calc(env(safe-area-inset-bottom) + 92px);
   transform: translateX(-50%);
   max-width: calc(100vw - 32px);
   background: #2c2c2e;

@@ -908,8 +908,11 @@ function switchView(viewName, title = "Card Flash") {
   activeView = viewName;
   clearWaitingTimer();
 
-  const views = ["decks-view", "study-view", "browser-view", "grammar-view", "stats-view"];
-  const footers = ["decks-footer", "study-footer", "browser-footer", "grammar-footer", "stats-footer"];
+  const topTabs = new Set(["decks", "grammar", "stats", "settings"]);
+  const isTopTab = topTabs.has(viewName);
+
+  const views = ["decks-view", "grammar-view", "stats-view", "settings-view", "study-view", "browser-view"];
+  const footers = ["study-footer", "browser-footer"];
   views.forEach((id) => document.getElementById(id)?.classList.add("hidden"));
   footers.forEach((id) => document.getElementById(id)?.classList.add("hidden"));
 
@@ -917,10 +920,40 @@ function switchView(viewName, title = "Card Flash") {
   document.getElementById(`${viewName}-footer`)?.classList.remove("hidden");
 
   document.getElementById("header-title").textContent = title;
-  document.getElementById("back-btn").classList.toggle("hidden", viewName === "decks");
-  document.getElementById("home-header-actions").classList.toggle("hidden", viewName !== "decks");
+  document.getElementById("back-btn").classList.toggle("hidden", isTopTab);
+  document.getElementById("home-header-actions").classList.toggle("hidden", !isTopTab);
   document.getElementById("study-header-actions").classList.toggle("hidden", viewName !== "study");
+  document.getElementById("floating-tabbar")?.classList.toggle("hidden", !isTopTab);
+
+  if (isTopTab) {
+    document.querySelectorAll("#floating-tabbar .tab-item").forEach((btn) => {
+      const active = btn.getAttribute("data-tab") === viewName;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-current", active ? "page" : "false");
+    });
+    updateHeaderStreak();
+  }
 }
+
+document.querySelectorAll("#floating-tabbar .tab-item").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const tab = btn.getAttribute("data-tab");
+    if (tab === "decks") {
+      switchView("decks", "Card Flash");
+      renderDecks();
+    } else if (tab === "grammar") {
+      openGrammarView();
+    } else if (tab === "stats") {
+      openStatsView();
+    } else if (tab === "settings") {
+      openSettingsView();
+    }
+  });
+});
+
+on("streak-pill-btn", "click", () => {
+  openStatsView();
+});
 
 on("back-btn", "click", () => {
   if (activeView === "study") exitStudy();
@@ -1098,74 +1131,42 @@ function renderDecks() {
         <span class="deck-count ${newCount > 0 ? "has-new" : ""}">${newCount}</span>
         <span class="deck-count ${learnCount > 0 ? "has-learn" : ""}">${learnCount}</span>
         <span class="deck-count ${reviewCount > 0 ? "has-review" : ""}">${reviewCount}</span>
-        <div class="deck-actions-inline">
-          <button type="button" class="deck-icon-action browse-deck-btn" title="Ver tarjetas del mazo" aria-label="Ver tarjetas de ${escapeHTML(name)}">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="8" y1="6" x2="21" y2="6"></line>
-              <line x1="8" y1="12" x2="21" y2="12"></line>
-              <line x1="8" y1="18" x2="21" y2="18"></line>
-              <line x1="3" y1="6" x2="3.01" y2="6"></line>
-              <line x1="3" y1="12" x2="3.01" y2="12"></line>
-              <line x1="3" y1="18" x2="3.01" y2="18"></line>
-            </svg>
-          </button>
-          <button type="button" class="deck-icon-action settings-deck-btn" title="Opciones del mazo" aria-label="Opciones de ${escapeHTML(name)}">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="3"></circle>
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1 1.44 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-            </svg>
-          </button>
-          <button type="button" class="deck-icon-action delete-deck-btn" title="Eliminar mazo" aria-label="Eliminar ${escapeHTML(name)}">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="3 6 5 6 21 6"></polyline>
-              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
-              <path d="M10 11v6"></path>
-              <path d="M14 11v6"></path>
-              <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
-            </svg>
-          </button>
-        </div>
+        <button type="button" class="deck-icon-action deck-more-btn" title="Más opciones" aria-label="Opciones de ${escapeHTML(name)}">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="5" cy="12" r="1.8"></circle>
+            <circle cx="12" cy="12" r="1.8"></circle>
+            <circle cx="19" cy="12" r="1.8"></circle>
+          </svg>
+        </button>
       </div>`;
 
     cardEl.addEventListener("click", () => startStudy(name, false));
-    cardEl.querySelector(".browse-deck-btn")?.addEventListener("click", (e) => {
+    cardEl.querySelector(".deck-more-btn")?.addEventListener("click", (e) => {
       e.stopPropagation();
-      openCardBrowser(name);
-    });
-    cardEl.querySelector(".settings-deck-btn")?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      openDeckSettingsModal(name);
-    });
-    cardEl.querySelector(".delete-deck-btn")?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      openDeleteDeckModal(name);
+      openDeckActionMenu(name);
     });
     deckListEl.appendChild(cardEl);
   });
 }
 
-/* ---------------- Menú desplegable ---------------- */
+async function openDeckActionMenu(name) {
+  const action = await showDialog({
+    title: name,
+    message: "Elige una acción para este mazo:",
+    buttons: [
+      { label: "Ver y buscar tarjetas", value: "browse", variant: "primary" },
+      { label: "Estudio personalizado / Examen", value: "custom", variant: "secondary" },
+      { label: "Opciones del mazo", value: "settings", variant: "secondary" },
+      { label: "Eliminar mazo", value: "delete", variant: "danger" },
+      { label: "Cancelar", value: "cancel", variant: "secondary" }
+    ]
+  });
 
-function toggleDropdown(forceState) {
-  const dropdownMenu = document.getElementById("dropdown-menu");
-  const menuBtn = document.getElementById("menu-btn");
-  if (!dropdownMenu || !menuBtn) return;
-  const isOpen = typeof forceState === "boolean"
-    ? forceState
-    : !dropdownMenu.classList.contains("open");
-  dropdownMenu.classList.toggle("open", isOpen);
-  menuBtn.setAttribute("aria-expanded", String(isOpen));
+  if (action === "browse") openCardBrowser(name);
+  else if (action === "custom") promptCustomStudyForDeck(name);
+  else if (action === "settings") openDeckSettingsModal(name);
+  else if (action === "delete") openDeleteDeckModal(name);
 }
-
-on("menu-btn", "click", (e) => {
-  e.stopPropagation();
-  toggleDropdown();
-});
-
-document.addEventListener("click", (e) => {
-  const wrapper = document.getElementById("menu-wrapper");
-  if (wrapper && !wrapper.contains(e.target)) toggleDropdown(false);
-});
 
 /* ---------------- Gestión de modales ---------------- */
 
@@ -1811,11 +1812,6 @@ function openGrammarView() {
   renderGrammarList();
 }
 
-on("open-grammar-btn", "click", openGrammarView);
-on("menu-grammar", "click", () => {
-  toggleDropdown(false);
-  openGrammarView();
-});
 on("grammar-search-input", "input", renderGrammarList);
 
 function renderGrammarList() {
@@ -1912,7 +1908,6 @@ on("grammar-form", "submit", async (e) => {
 /* ---------------- Importar CSV (con vista previa) y respaldos JSON ---------------- */
 
 on("menu-import-csv", "click", () => {
-  toggleDropdown(false);
   if (Object.keys(db.decks).length === 0) {
     db.decks["Alemán B1"] = [];
     db.deckSettings["Alemán B1"] = normalizeDeckSettings({}, "Alemán B1");
@@ -2072,9 +2067,9 @@ on("confirm-import-csv-btn", "click", async () => {
 });
 
 on("menu-export-json", "click", async () => {
-  toggleDropdown(false);
   db.meta.lastBackupAt = Date.now();
   await saveDatabase();
+  if (activeView === "settings") renderSettingsStorageCard();
 
   const filename = `cardflash_respaldo_${new Date().toISOString().slice(0, 10)}.json`;
   const payload = JSON.stringify(db, null, 2);
@@ -2111,7 +2106,6 @@ on("menu-export-json", "click", async () => {
 });
 
 on("menu-import-json", "click", () => {
-  toggleDropdown(false);
   const input = document.getElementById("json-file-input");
   if (input) {
     input.value = "";
@@ -2165,6 +2159,8 @@ on("json-file-input", "change", () => {
 
       await saveDatabase();
       renderDecks();
+      if (activeView === "settings") renderSettingsStorageCard();
+      updateHeaderStreak();
       showToast("Respaldo restaurado correctamente", "success");
     } catch {
       await showAlert("El archivo seleccionado no es un respaldo válido de Card Flash.", "Archivo inválido");
@@ -2174,27 +2170,6 @@ on("json-file-input", "change", () => {
     showAlert("No se pudo leer el archivo seleccionado.", "Error de lectura");
   };
   reader.readAsText(file, "UTF-8");
-});
-
-on("menu-storage-info", "click", async () => {
-  toggleDropdown(false);
-  const deckNames = Object.keys(db.decks);
-  const totalCards = deckNames.reduce((acc, k) => acc + (db.decks[k]?.length || 0), 0);
-  const swActive = Boolean(navigator.serviceWorker && navigator.serviceWorker.controller);
-  const backupStr = db.meta?.lastBackupAt
-    ? new Date(db.meta.lastBackupAt).toLocaleString("es-ES")
-    : "Nunca (recomendado hacer copia periódica)";
-
-  const lines = [
-    `• Red actual: ${navigator.onLine ? "Conectado" : "Sin conexión (Modo Offline)"}`,
-    `• Caché Offline (SW): ${swActive ? "Activa y lista" : "Instalándose / recarga para activar"}`,
-    `• Base de datos: ${storageBackend === "indexeddb" ? "IndexedDB" : "localStorage"}`,
-    `• Almacenamiento persistente: ${isPersistentStorage ? "Concedido" : "Estándar del navegador"}`,
-    `• Contenido: ${deckNames.length} mazos, ${totalCards} tarjetas, ${(db.grammar || []).length} apuntes`,
-    `• Último respaldo .JSON: ${backupStr}`
-  ];
-
-  await showAlert(lines.join("\n"), "Estado offline y datos");
 });
 
 /* ---------------- Sesión de estudio inteligente ---------------- */
@@ -2501,11 +2476,11 @@ on("study-ahead-btn", "click", () => showNextCard(true));
 on("study-extra-btn", "click", () => {
   if (currentDeckName) startStudy(currentDeckName, true);
 });
-on("study-custom-btn", "click", async () => {
-  if (!currentDeckName) return;
+async function promptCustomStudyForDeck(deckName) {
+  if (!deckName) return;
   const choice = await showDialog({
     title: "Estudio personalizado",
-    message: "Practica fuera del calendario normal:",
+    message: `Practica «${deckName}» fuera del calendario normal:`,
     buttons: [
       { label: "Repasar todo el mazo (Modo examen)", value: "cramAll", variant: "primary" },
       { label: "Solo tarjetas difíciles / falladas", value: "cramHard", variant: "secondary" },
@@ -2514,8 +2489,10 @@ on("study-custom-btn", "click", async () => {
     ]
   });
   if (!choice || choice === "cancel") return;
-  startCustomStudy(currentDeckName, choice);
-});
+  startCustomStudy(deckName, choice);
+}
+
+on("study-custom-btn", "click", () => promptCustomStudyForDeck(currentDeckName));
 
 function startCustomStudy(deckName, mode) {
   clearWaitingTimer();
@@ -3003,6 +2980,17 @@ function computeStreaks(scopeDeck = "__all__") {
   return { current, best };
 }
 
+function updateHeaderStreak() {
+  const pill = document.getElementById("streak-pill-btn");
+  const numEl = document.getElementById("header-streak-count");
+  if (!pill || !numEl) return;
+  const { current } = computeStreaks("__all__");
+  const todayTotal = getDayActivity(getLocalDayKey(), "__all__").total;
+  numEl.textContent = String(current);
+  pill.classList.toggle("is-active", todayTotal > 0);
+  pill.classList.toggle("is-inactive", todayTotal === 0);
+}
+
 function openStatsView() {
   const sel = document.getElementById("stats-deck-select");
   if (sel) {
@@ -3015,15 +3003,10 @@ function openStatsView() {
     });
     sel.value = "__all__";
   }
-  switchView("stats", "Estadísticas");
+  switchView("stats", "Progreso");
   renderStatsView();
 }
 
-on("open-stats-btn", "click", openStatsView);
-on("menu-stats", "click", () => {
-  toggleDropdown(false);
-  openStatsView();
-});
 on("stats-deck-select", "change", renderStatsView);
 
 function renderStatsView() {
@@ -3180,23 +3163,35 @@ function applyAppSettings() {
   htmlEl.style.setProperty("--card-font-scale", String(s.fontScale || 1));
 }
 
-function openGlobalSettingsModal() {
+function openSettingsView() {
   const s = db.appSettings || DEFAULT_APP_SETTINGS;
   document.getElementById("global-theme-select").value = s.theme || "dark";
   document.getElementById("global-font-scale").value = String(s.fontScale || 1);
   document.getElementById("global-daily-goal").value = s.dailyGoal || 20;
   document.getElementById("global-swipe-enabled").checked = s.swipeEnabled !== false;
-  openModal("global-settings-modal");
+  renderSettingsStorageCard();
+  switchView("settings", "Ajustes");
 }
 
-on("menu-global-settings", "click", () => {
-  toggleDropdown(false);
-  openGlobalSettingsModal();
-});
-on("stats-settings-btn", "click", openGlobalSettingsModal);
+function renderSettingsStorageCard() {
+  const el = document.getElementById("settings-storage-card");
+  if (!el) return;
+  const deckNames = Object.keys(db.decks);
+  const totalCards = deckNames.reduce((acc, k) => acc + (db.decks[k]?.length || 0), 0);
+  const swActive = Boolean(navigator.serviceWorker && navigator.serviceWorker.controller);
+  const backupStr = db.meta?.lastBackupAt
+    ? new Date(db.meta.lastBackupAt).toLocaleDateString("es-ES")
+    : "Nunca";
 
-on("global-settings-form", "submit", async (e) => {
-  e.preventDefault();
+  el.innerHTML = `
+    <div class="settings-status-row"><span>Red actual</span><strong>${navigator.onLine ? "Conectado" : "Sin red (Offline)"}</strong></div>
+    <div class="settings-status-row"><span>Caché sin conexión</span><strong>${swActive ? "Activa" : "Pendiente de recarga"}</strong></div>
+    <div class="settings-status-row"><span>Base de datos</span><strong>${storageBackend === "indexeddb" ? "IndexedDB" : "localStorage"}</strong></div>
+    <div class="settings-status-row"><span>Colección</span><strong>${deckNames.length} mazos · ${totalCards} tarjetas</strong></div>
+    <div class="settings-status-row"><span>Último respaldo</span><strong>${backupStr}</strong></div>`;
+}
+
+async function saveGlobalSettingsLive() {
   db.appSettings = {
     theme: document.getElementById("global-theme-select").value,
     fontScale: clamp(Number(document.getElementById("global-font-scale").value) || 1, 0.85, 1.4),
@@ -3205,10 +3200,13 @@ on("global-settings-form", "submit", async (e) => {
   };
   applyAppSettings();
   await saveDatabase();
-  if (activeView === "stats") renderStatsView();
-  closeModal("global-settings-modal");
-  showToast("Ajustes guardados", "success");
-});
+  showToast("Ajuste guardado", "success", 1600);
+}
+
+on("global-theme-select", "change", saveGlobalSettingsLive);
+on("global-font-scale", "change", saveGlobalSettingsLive);
+on("global-daily-goal", "change", saveGlobalSettingsLive);
+on("global-swipe-enabled", "change", saveGlobalSettingsLive);
 
 /* ---------------- Registro de Service Worker e inicio ---------------- */
 
@@ -3236,10 +3234,12 @@ async function bootstrap() {
   if (hydrateSyncFromLocalStorage()) {
     applyAppSettings();
     renderDecks();
+    updateHeaderStreak();
   }
   await initDatabase();
   applyAppSettings();
   renderDecks();
+  updateHeaderStreak();
 }
 
 bootstrap();
