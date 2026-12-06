@@ -67,8 +67,20 @@ const DEFAULT_GRAMMAR_NOTES = [
   }
 ];
 
+const AVATAR_PRESETS = [
+  { id: "indigo", bg: "linear-gradient(135deg, #5b8def, #8b5cf6)" },
+  { id: "gold", bg: "linear-gradient(135deg, #fbbf24, #f97316)" },
+  { id: "emerald", bg: "linear-gradient(135deg, #34d399, #059669)" },
+  { id: "coral", bg: "linear-gradient(135deg, #fb7185, #ef4444)" },
+  { id: "ocean", bg: "linear-gradient(135deg, #38bdf8, #2563eb)" },
+  { id: "violet", bg: "linear-gradient(135deg, #c084fc, #7c3aed)" },
+  { id: "pink", bg: "linear-gradient(135deg, #f472b6, #db2777)" },
+  { id: "slate", bg: "linear-gradient(135deg, #64748b, #334155)" }
+];
+
 const DEFAULT_APP_SETTINGS = {
   profileName: "Mi perfil",
+  avatarPreset: "indigo",
   theme: "dark",
   fontScale: 1,
   dailyGoal: 20,
@@ -514,8 +526,10 @@ function normalizeDatabase(raw) {
   }
 
   const rawApp = raw.appSettings && typeof raw.appSettings === "object" ? raw.appSettings : {};
+  const validPresetIds = new Set(AVATAR_PRESETS.map((p) => p.id));
   const cleanAppSettings = {
     profileName: String(rawApp.profileName || "Mi perfil").trim().slice(0, 24) || "Mi perfil",
+    avatarPreset: validPresetIds.has(rawApp.avatarPreset) ? rawApp.avatarPreset : "indigo",
     theme: ["dark", "oled", "light"].includes(rawApp.theme) ? rawApp.theme : "dark",
     fontScale: clamp(Number(rawApp.fontScale) || 1, 0.85, 1.4),
     dailyGoal: clamp(Number(rawApp.dailyGoal) || 20, 1, 1000),
@@ -2990,6 +3004,13 @@ function computeStreaks(scopeDeck = "__all__") {
   return { current, best };
 }
 
+let statsChartMode = "history";
+
+function getAvatarGradient(presetId) {
+  const found = AVATAR_PRESETS.find((p) => p.id === presetId) || AVATAR_PRESETS[0];
+  return found.bg;
+}
+
 function updateHeaderStreak() {
   const pill = document.getElementById("streak-pill-btn");
   const numEl = document.getElementById("header-streak-count");
@@ -3005,8 +3026,12 @@ function updateHeaderStreak() {
   const avatarEl = document.getElementById("profile-avatar-circle");
   const subEl = document.getElementById("profile-header-sub");
   const profileName = (db.appSettings?.profileName || "Mi perfil").trim();
+  const avatarBg = getAvatarGradient(db.appSettings?.avatarPreset);
   if (nameEl) nameEl.textContent = profileName;
-  if (avatarEl) avatarEl.textContent = profileName.charAt(0).toUpperCase() || "C";
+  if (avatarEl) {
+    avatarEl.textContent = profileName.charAt(0).toUpperCase() || "C";
+    avatarEl.style.background = avatarBg;
+  }
 
   if (subEl) {
     let pendingToday = 0;
@@ -3037,11 +3062,176 @@ function openStatsView() {
     });
     sel.value = "__all__";
   }
-  switchView("stats", "Progreso");
+  document.getElementById("avatar-picker-row")?.classList.add("hidden");
+  switchView("stats", "Mi progreso");
   renderStatsView();
 }
 
 on("stats-deck-select", "change", renderStatsView);
+
+on("profile-hero-avatar-btn", "click", () => {
+  document.getElementById("avatar-picker-row")?.classList.toggle("hidden");
+});
+
+document.querySelectorAll(".seg-btn[data-chart-mode]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    statsChartMode = btn.getAttribute("data-chart-mode") || "history";
+    document.querySelectorAll(".seg-btn[data-chart-mode]").forEach((b) => {
+      b.classList.toggle("active", b === btn);
+    });
+    const scopeDeck = document.getElementById("stats-deck-select")?.value || "__all__";
+    renderDynamicBarChart(scopeDeck);
+  });
+});
+
+function renderAvatarPicker() {
+  const row = document.getElementById("avatar-picker-row");
+  if (!row) return;
+  const activeId = db.appSettings?.avatarPreset || "indigo";
+  row.innerHTML = "";
+  AVATAR_PRESETS.forEach((preset) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `avatar-swatch ${preset.id === activeId ? "selected" : ""}`;
+    btn.style.background = preset.bg;
+    btn.setAttribute("aria-label", `Color ${preset.id}`);
+    btn.addEventListener("click", async () => {
+      db.appSettings = { ...(db.appSettings || DEFAULT_APP_SETTINGS), avatarPreset: preset.id };
+      await saveDatabase();
+      updateHeaderStreak();
+      renderStatsView();
+    });
+    row.appendChild(btn);
+  });
+}
+
+function renderDynamicBarChart(scopeDeck) {
+  const container = document.getElementById("dynamic-bar-chart");
+  const titleEl = document.getElementById("barchart-title");
+  const subEl = document.getElementById("barchart-subtitle");
+  if (!container) return;
+
+  const today = new Date();
+  const dailyGoal = db.appSettings?.dailyGoal || 20;
+  const shortDays = ["D", "L", "M", "X", "J", "V", "S"];
+  const fullDays = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+
+  let items = [];
+  if (statsChartMode === "forecast") {
+    if (titleEl) titleEl.textContent = "Previsión de repasos";
+    if (subEl) subEl.textContent = "Tarjetas programadas para los próximos 7 días";
+    const cards = scopeDeck === "__all__" ? Object.values(db.decks).flat() : (db.decks[scopeDeck] || []);
+    const endToday = getEndOfLocalDay(today.getTime());
+    const counts = [0, 0, 0, 0, 0, 0, 0];
+    for (const c of cards) {
+      if (c.suspended || c.state === "new") continue;
+      const due = c.due || 0;
+      if (due <= endToday) counts[0]++;
+      else {
+        const diffDays = Math.ceil((due - endToday) / DAY_MS);
+        if (diffDays >= 1 && diffDays <= 6) counts[diffDays]++;
+      }
+    }
+    items = counts.map((val, idx) => {
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + idx);
+      const label = idx === 0 ? "Hoy" : idx === 1 ? "Mañ" : `${shortDays[d.getDay()]}${d.getDate()}`;
+      const detail = idx === 0
+        ? `Hoy: ${val} tarjetas programadas`
+        : idx === 1
+          ? `Mañana: ${val} tarjetas programadas`
+          : `${fullDays[d.getDay()]} ${d.getDate()}: ${val} tarjetas programadas`;
+      return { val, label, detail, isForecast: true };
+    });
+  } else {
+    if (titleEl) titleEl.textContent = "Actividad reciente";
+    if (subEl) subEl.textContent = "Toca una barra para ver el detalle";
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
+      const k = getLocalDayKey(d.getTime());
+      const act = getDayActivity(k, scopeDeck);
+      const pct = act.total > 0 ? Math.round(((act.hard + act.good + act.easy) / act.total) * 100) : 0;
+      items.push({
+        val: act.total,
+        label: i === 0 ? "Hoy" : shortDays[d.getDay()],
+        detail: act.total > 0
+          ? `${fullDays[d.getDay()]} ${d.getDate()}: ${act.total} repasos · ${pct}% acierto`
+          : `${fullDays[d.getDay()]} ${d.getDate()}: 0 repasos`,
+        isForecast: false
+      });
+    }
+  }
+
+  const maxVal = Math.max(statsChartMode === "history" ? dailyGoal : 5, ...items.map((it) => it.val), 1);
+  container.innerHTML = "";
+
+  if (statsChartMode === "history") {
+    const goalBottomPx = 22 + Math.round((dailyGoal / maxVal) * 94);
+    const line = document.createElement("div");
+    line.className = "chart-goal-line";
+    line.style.bottom = `${Math.min(116, goalBottomPx)}px`;
+    line.innerHTML = `<span class="chart-goal-tag">Meta ${dailyGoal}</span>`;
+    container.appendChild(line);
+  }
+
+  items.forEach((it, idx) => {
+    const col = document.createElement("button");
+    col.type = "button";
+    col.className = `vbar-col ${idx === items.length - 1 && !it.isForecast ? "selected" : ""}`;
+    const heightPct = it.val > 0 ? Math.max(8, Math.round((it.val / maxVal) * 100)) : 0;
+    col.innerHTML = `
+      <div class="vbar-track">
+        <div class="vbar-fill ${it.isForecast ? "mode-forecast" : ""} ${it.val === 0 ? "is-zero" : ""}" style="height:${heightPct}%"></div>
+      </div>
+      <span class="vbar-label">${it.label}</span>`;
+    col.addEventListener("click", () => {
+      container.querySelectorAll(".vbar-col.selected").forEach((el) => el.classList.remove("selected"));
+      col.classList.add("selected");
+      if (subEl) subEl.textContent = it.detail;
+    });
+    container.appendChild(col);
+  });
+}
+
+function renderMasteryDonut(nNew, nLearn, nYoung, nMature) {
+  const svg = document.getElementById("mastery-donut-svg");
+  const totalEl = document.getElementById("donut-total-num");
+  const legendEl = document.getElementById("donut-legend");
+  if (!svg || !legendEl) return;
+
+  const total = nNew + nLearn + nYoung + nMature;
+  if (totalEl) totalEl.textContent = String(total);
+
+  const segments = [
+    { label: "Maduras (≥21d)", count: nMature, color: "#34d399" },
+    { label: "Jóvenes", count: nYoung, color: "#fbbf24" },
+    { label: "Aprendiendo", count: nLearn, color: "#fb7185" },
+    { label: "Nuevas", count: nNew, color: "#60a5fa" }
+  ];
+
+  const r = 44;
+  const circ = 2 * Math.PI * r;
+  let offset = 0;
+
+  let circlesHTML = `<circle cx="60" cy="60" r="${r}" fill="none" stroke="rgba(156,163,175,0.16)" stroke-width="14"></circle>`;
+  if (total > 0) {
+    segments.forEach((seg) => {
+      if (seg.count <= 0) return;
+      const frac = seg.count / total;
+      const segLen = Math.max(4, frac * circ - 4);
+      circlesHTML += `<circle cx="60" cy="60" r="${r}" fill="none" stroke="${seg.color}" stroke-width="14" stroke-linecap="round" stroke-dasharray="${segLen.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${(-offset).toFixed(1)}"></circle>`;
+      offset += frac * circ;
+    });
+  }
+  svg.innerHTML = circlesHTML;
+
+  legendEl.innerHTML = segments
+    .map((seg) => `
+      <div class="donut-legend-row">
+        <span class="donut-legend-left"><span class="legend-dot" style="background:${seg.color}"></span>${seg.label}</span>
+        <strong>${seg.count}</strong>
+      </div>`)
+    .join("");
+}
 
 function renderStatsView() {
   const scopeDeck = document.getElementById("stats-deck-select")?.value || "__all__";
@@ -3049,45 +3239,110 @@ function renderStatsView() {
   const todayKey = getLocalDayKey(today.getTime());
   const dailyGoal = db.appSettings?.dailyGoal || 20;
 
-  // 1) Racha y meta diaria
+  // 1) Perfil Hero
+  const profileName = (db.appSettings?.profileName || "Mi perfil").trim();
+  const heroName = document.getElementById("profile-hero-name");
+  const heroLetter = document.getElementById("profile-hero-letter");
+  const heroBtn = document.getElementById("profile-hero-avatar-btn");
+  if (heroName) heroName.textContent = profileName;
+  if (heroLetter) heroLetter.textContent = profileName.charAt(0).toUpperCase() || "C";
+  if (heroBtn) heroBtn.style.background = getAvatarGradient(db.appSettings?.avatarPreset);
+  renderAvatarPicker();
+
+  // 2) Racha y Anillo circular de Meta diaria
   const { current, best } = computeStreaks(scopeDeck);
-  document.getElementById("stat-streak-now").textContent = `${current} ${current === 1 ? "día" : "días"}`;
-  document.getElementById("stat-streak-best").textContent = `Mejor: ${best} ${best === 1 ? "día" : "días"}`;
+  document.getElementById("stat-streak-now").textContent = String(current);
+  document.getElementById("stat-streak-best").textContent = `Récord: ${best} ${best === 1 ? "día" : "días"}`;
 
   const todayAct = getDayActivity(todayKey, scopeDeck);
   const goalPct = Math.min(100, Math.round((todayAct.total / dailyGoal) * 100));
   document.getElementById("stat-today-goal").textContent = `${todayAct.total} / ${dailyGoal}`;
-  document.getElementById("stat-today-pct").textContent = `${goalPct}% de tu meta diaria`;
+  document.getElementById("stat-today-pct").textContent = `${goalPct}%`;
 
-  // 2) Retención últimos 30 días
+  const ringEl = document.getElementById("goal-ring-progress");
+  if (ringEl) {
+    const circ = 2 * Math.PI * 44;
+    ringEl.style.strokeDashoffset = String(circ * (1 - goalPct / 100));
+  }
+
+  // 3) Retención y desglose últimos 30 días
   let rev30 = 0;
-  let pass30 = 0;
+  let ag30 = 0;
+  let ha30 = 0;
+  let go30 = 0;
+  let ea30 = 0;
   for (let i = 0; i < 30; i++) {
     const a = getDayActivity(shiftLocalDayKey(today, -i), scopeDeck);
     rev30 += a.total;
-    pass30 += a.hard + a.good + a.easy;
+    ag30 += a.again;
+    ha30 += a.hard;
+    go30 += a.good;
+    ea30 += a.easy;
   }
-  document.getElementById("stat-retention-30d").textContent = rev30 > 0 ? `${Math.round((pass30 / rev30) * 100)}%` : "—";
+  const pass30 = ha30 + go30 + ea30;
+  const retPct = rev30 > 0 ? Math.round((pass30 / rev30) * 100) : null;
+  document.getElementById("stat-retention-30d").textContent = retPct !== null ? `${retPct}% acierto (30d)` : "Sin datos 30d";
   document.getElementById("stat-reviews-30d").textContent = `${rev30} repasos (30d)`;
 
-  // 3) Tarjetas del alcance
+  // Barra segmentada de calidad de respuestas
+  const mixBar = document.getElementById("response-mix-bar");
+  const mixPct = document.getElementById("response-mix-pct");
+  const mixLegend = document.getElementById("response-mix-legend");
+  if (mixPct) mixPct.textContent = retPct !== null ? `${retPct}% aprobadas` : "—";
+  if (mixBar) {
+    if (rev30 === 0) {
+      mixBar.innerHTML = "";
+    } else {
+      const segs = [
+        { val: ag30, color: "#f87171" },
+        { val: ha30, color: "#fbbf24" },
+        { val: go30, color: "#4ade80" },
+        { val: ea30, color: "#60a5fa" }
+      ];
+      mixBar.innerHTML = segs
+        .filter((s) => s.val > 0)
+        .map((s) => `<div class="mix-seg" style="width:${(s.val / rev30) * 100}%;background:${s.color}"></div>`)
+        .join("");
+    }
+  }
+  if (mixLegend) {
+    mixLegend.innerHTML = `
+      <span>Otra: <strong>${ag30}</strong></span>
+      <span>Difícil: <strong>${ha30}</strong></span>
+      <span>Bien: <strong>${go30}</strong></span>
+      <span>Fácil: <strong>${ea30}</strong></span>`;
+  }
+
+  // 4) Tarjetas del alcance + Donut SVG
   const cards = scopeDeck === "__all__"
     ? Object.values(db.decks).flat()
     : (db.decks[scopeDeck] || []);
+  let nNew = 0;
+  let nLearn = 0;
+  let nYoung = 0;
   let nMature = 0;
   for (const c of cards) {
     if (c.suspended) continue;
-    if (c.state === "review" && (c.interval || 0) >= 21) nMature++;
+    if (c.state === "new") nNew++;
+    else if (c.state === "learning" || c.state === "relearning") nLearn++;
+    else if ((c.interval || 0) >= 21) nMature++;
+    else nYoung++;
   }
-  document.getElementById("stat-mature-count").textContent = String(nMature);
-  document.getElementById("stat-total-cards").textContent = `de ${cards.length} tarjetas`;
+  const summaryEl = document.getElementById("profile-hero-summary");
+  if (summaryEl) {
+    summaryEl.textContent = `${nMature} dominadas · ${cards.length} en total`;
+  }
+  renderMasteryDonut(nNew, nLearn, nYoung, nMature);
 
-  // 4) Mapa de calor (últimas 16 semanas = 112 días)
+  // 5) Barras dinámicas (14 días / Próximos 7d)
+  renderDynamicBarChart(scopeDeck);
+
+  // 6) Matriz de puntos (últimas 16 semanas = 112 días)
   const hmGrid = document.getElementById("heatmap-grid");
   const hmDetail = document.getElementById("heatmap-day-detail");
   if (hmGrid) {
     hmGrid.innerHTML = "";
-    if (hmDetail) hmDetail.textContent = "Toca un día";
+    if (hmDetail) hmDetail.textContent = "Toca un punto";
     const totalDays = 112;
     for (let i = totalDays - 1; i >= 0; i--) {
       const k = shiftLocalDayKey(today, -i);
@@ -3103,45 +3358,13 @@ function renderStatsView() {
         const pct = act.total > 0 ? Math.round(((act.hard + act.good + act.easy) / act.total) * 100) : 0;
         if (hmDetail) {
           hmDetail.textContent = act.total > 0
-            ? `${k}: ${act.total} repasos (${pct}% acierto)`
+            ? `${k}: ${act.total} repasos (${pct}%)`
             : `${k}: 0 repasos`;
         }
       });
       hmGrid.appendChild(cell);
     }
     hmGrid.scrollLeft = hmGrid.scrollWidth;
-  }
-
-  // 5) Previsión próximos 7 días
-  const forecastEl = document.getElementById("forecast-bars");
-  if (forecastEl) {
-    const endToday = getEndOfLocalDay(today.getTime());
-    const counts = [0, 0, 0, 0, 0, 0, 0];
-    for (const c of cards) {
-      if (c.suspended || c.state === "new") continue;
-      const due = c.due || 0;
-      if (due <= endToday) {
-        counts[0]++;
-      } else {
-        const diffDays = Math.ceil((due - endToday) / DAY_MS);
-        if (diffDays >= 1 && diffDays <= 6) counts[diffDays]++;
-      }
-    }
-    const maxVal = Math.max(1, ...counts);
-    const dayNames = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
-    forecastEl.innerHTML = counts
-      .map((cnt, idx) => {
-        const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + idx);
-        const label = idx === 0 ? "Hoy" : idx === 1 ? "Mañana" : `${dayNames[d.getDay()]} ${d.getDate()}`;
-        const widthPct = Math.round((cnt / maxVal) * 100);
-        return `
-          <div class="forecast-row">
-            <span>${label}</span>
-            <div class="forecast-track"><div class="forecast-fill" style="width:${widthPct}%"></div></div>
-            <span class="forecast-count">${cnt}</span>
-          </div>`;
-      })
-      .join("");
   }
 }
 
@@ -3184,6 +3407,7 @@ function openSettingsView() {
 
 function renderSettingsStorageCard() {
   const el = document.getElementById("settings-storage-card");
+  const brief = document.getElementById("settings-storage-brief");
   if (!el) return;
   const deckNames = Object.keys(db.decks);
   const totalCards = deckNames.reduce((acc, k) => acc + (db.decks[k]?.length || 0), 0);
@@ -3191,6 +3415,10 @@ function renderSettingsStorageCard() {
   const backupStr = db.meta?.lastBackupAt
     ? new Date(db.meta.lastBackupAt).toLocaleDateString("es-ES")
     : "Nunca";
+
+  if (brief) {
+    brief.textContent = `${navigator.onLine ? "Online" : "Offline"} · ${deckNames.length} ${deckNames.length === 1 ? "mazo" : "mazos"} · ${totalCards} tarjetas`;
+  }
 
   el.innerHTML = `
     <div class="settings-status-row"><span>Red actual</span><strong>${navigator.onLine ? "Conectado" : "Sin red (Offline)"}</strong></div>
@@ -3204,6 +3432,7 @@ async function saveGlobalSettingsLive() {
   const rawName = document.getElementById("global-profile-name")?.value;
   db.appSettings = {
     profileName: String(rawName || "Mi perfil").trim().slice(0, 24) || "Mi perfil",
+    avatarPreset: db.appSettings?.avatarPreset || "indigo",
     theme: document.getElementById("global-theme-select").value,
     fontScale: clamp(Number(document.getElementById("global-font-scale").value) || 1, 0.85, 1.4),
     dailyGoal: clamp(Number(document.getElementById("global-daily-goal").value) || 20, 1, 1000),

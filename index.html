@@ -9,10 +9,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Card Flash" />
   <title>Card Flash</title>
-  <link rel="manifest" href="manifest.json?v=14" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=14" />
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=14" />
-  <link rel="stylesheet" href="style.css?v=14" />
+  <link rel="manifest" href="manifest.json?v=15" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=15" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=15" />
+  <link rel="stylesheet" href="style.css?v=15" />
 </head>
 <body>
   <div class="app-container">
@@ -128,39 +128,122 @@
       <div id="grammar-list" class="grammar-list has-floating-nav"></div>
     </main>
 
-    <!-- Vista 3: Progreso y Estadísticas -->
+    <!-- Vista 3: Mi progreso (Estilo Bento dinámico tipo Gentler Streak) -->
     <main id="stats-view" class="main-content hidden">
-      <div class="stats-filter-row">
-        <select id="stats-deck-select" class="input-field"></select>
-      </div>
       <div id="stats-content" class="stats-scroll-area has-floating-nav">
-        <section class="stats-kpi-grid">
-          <div class="stats-card">
-            <div class="stats-card-label">Racha actual</div>
-            <div id="stat-streak-now" class="stats-card-value">0 días</div>
-            <div id="stat-streak-best" class="stats-card-sub">Mejor: 0 días</div>
+        <!-- Tarjeta Hero de Perfil + selector de avatar -->
+        <section class="bento-card profile-hero-card">
+          <div class="profile-hero-top">
+            <button id="profile-hero-avatar-btn" class="profile-hero-avatar" type="button" title="Cambiar color de avatar" aria-label="Cambiar avatar">
+              <span id="profile-hero-letter">M</span>
+            </button>
+            <div class="profile-hero-meta">
+              <div id="profile-hero-name" class="profile-hero-name">Mi perfil</div>
+              <div id="profile-hero-summary" class="profile-hero-sub">0 tarjetas dominadas</div>
+            </div>
+            <select id="stats-deck-select" class="stats-scope-select" aria-label="Filtrar mazo"></select>
           </div>
-          <div class="stats-card">
-            <div class="stats-card-label">Hoy / Meta</div>
-            <div id="stat-today-goal" class="stats-card-value">0 / 20</div>
-            <div id="stat-today-pct" class="stats-card-sub">0% completado</div>
+          <div id="avatar-picker-row" class="avatar-picker-row hidden" role="radiogroup" aria-label="Color del avatar"></div>
+        </section>
+
+        <!-- Fila Bento 1: Anillo de Meta diaria + Racha con Rayo -->
+        <section class="bento-grid-2">
+          <div class="bento-card bento-ring-card">
+            <div class="bento-label">Meta diaria</div>
+            <div class="goal-ring-wrap">
+              <svg class="goal-ring-svg" viewBox="0 0 110 110" width="96" height="96" aria-hidden="true">
+                <defs>
+                  <linearGradient id="goalRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#60a5fa" />
+                    <stop offset="55%" stop-color="#8b5cf6" />
+                    <stop offset="100%" stop-color="#34d399" />
+                  </linearGradient>
+                </defs>
+                <circle class="goal-ring-track" cx="55" cy="55" r="44"></circle>
+                <circle id="goal-ring-progress" class="goal-ring-progress" cx="55" cy="55" r="44"></circle>
+              </svg>
+              <div class="goal-ring-center">
+                <span id="stat-today-pct" class="goal-ring-pct">0%</span>
+                <span id="stat-today-goal" class="goal-ring-sub">0 / 20</span>
+              </div>
+            </div>
           </div>
-          <div class="stats-card">
-            <div class="stats-card-label">Retención (30d)</div>
-            <div id="stat-retention-30d" class="stats-card-value">—</div>
-            <div id="stat-reviews-30d" class="stats-card-sub">0 repasos</div>
-          </div>
-          <div class="stats-card">
-            <div class="stats-card-label">Maduras (≥21d)</div>
-            <div id="stat-mature-count" class="stats-card-value">0</div>
-            <div id="stat-total-cards" class="stats-card-sub">de 0 tarjetas</div>
+
+          <div class="bento-card bento-streak-card">
+            <div class="bento-label">Racha actual</div>
+            <div class="bento-streak-hero">
+              <svg class="bento-streak-bolt" width="32" height="32" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="bentoBoltGrad" x1="18" y1="3" x2="16" y2="33" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#FFF580" />
+                    <stop offset="45%" stop-color="#FFB800" />
+                    <stop offset="100%" stop-color="#FF5E00" />
+                  </linearGradient>
+                  <linearGradient id="bentoBoltCore" x1="19" y1="7" x2="17" y2="24" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95" />
+                    <stop offset="100%" stop-color="#FFE66D" stop-opacity="0.35" />
+                  </linearGradient>
+                </defs>
+                <path d="M21.4 3.2C22.3 2.0 24.2 2.8 23.9 4.3L21.5 14.0H27.8C29.4 14.0 30.3 15.8 29.3 17.1L15.6 33.1C14.6 34.3 12.7 33.4 13.1 31.9L15.7 21.3H8.8C7.2 21.3 6.3 19.5 7.3 18.2L21.4 3.2Z" fill="url(#bentoBoltGrad)" stroke="#b45309" stroke-width="1.1" stroke-linejoin="round" />
+                <path d="M20.6 7.4L12.5 17.9H17.8C18.7 17.9 19.3 18.8 19.1 19.6L17.6 25.8L24.8 17.1H19.4C18.5 17.1 17.9 16.2 18.1 15.4L20.6 7.4Z" fill="url(#bentoBoltCore)" />
+              </svg>
+              <span id="stat-streak-now" class="bento-big-num">0</span>
+              <span class="bento-unit">días</span>
+            </div>
+            <div class="bento-streak-foot">
+              <span id="stat-streak-best">Récord: 0d</span>
+              <span id="stat-retention-30d" class="bento-ret-pill">— acierto</span>
+            </div>
           </div>
         </section>
 
-        <section class="stats-section">
-          <div class="stats-section-header">
-            <h3>Actividad (últimas 16 semanas)</h3>
-            <span id="heatmap-day-detail" class="stats-detail-hint">Toca un día</span>
+        <!-- Tarjeta Bento 2: Barras verticales con degradado (Actividad 14d / Previsión 7d) -->
+        <section class="bento-card">
+          <div class="bento-header-row">
+            <div>
+              <h3 id="barchart-title" class="bento-title">Actividad reciente</h3>
+              <div id="barchart-subtitle" class="bento-subtitle">Toca una barra para ver el detalle</div>
+            </div>
+            <div class="segmented-control" role="tablist">
+              <button type="button" class="seg-btn active" data-chart-mode="history">14 días</button>
+              <button type="button" class="seg-btn" data-chart-mode="forecast">Próximos 7d</button>
+            </div>
+          </div>
+          <div id="dynamic-bar-chart" class="dynamic-bar-chart"></div>
+        </section>
+
+        <!-- Tarjeta Bento 3: Donut SVG de dominio + Barra segmentada de respuestas -->
+        <section class="bento-card">
+          <div class="bento-header-row">
+            <h3 class="bento-title">Dominio de la colección</h3>
+            <span id="stat-reviews-30d" class="bento-subtitle">0 repasos (30d)</span>
+          </div>
+          <div class="donut-layout">
+            <div class="donut-wrap">
+              <svg id="mastery-donut-svg" class="donut-svg" viewBox="0 0 120 120" width="112" height="112" aria-hidden="true"></svg>
+              <div class="donut-center">
+                <strong id="donut-total-num">0</strong>
+                <span>tarjetas</span>
+              </div>
+            </div>
+            <div id="donut-legend" class="donut-legend"></div>
+          </div>
+
+          <div class="response-mix-block">
+            <div class="response-mix-head">
+              <span>Calidad de respuestas (30d)</span>
+              <span id="response-mix-pct">—</span>
+            </div>
+            <div id="response-mix-bar" class="response-mix-bar"></div>
+            <div id="response-mix-legend" class="response-mix-legend"></div>
+          </div>
+        </section>
+
+        <!-- Tarjeta Bento 4: Matriz de puntos de actividad (últimas 16 semanas) -->
+        <section class="bento-card">
+          <div class="bento-header-row">
+            <h3 class="bento-title">Constancia (16 semanas)</h3>
+            <span id="heatmap-day-detail" class="bento-subtitle">Toca un punto</span>
           </div>
           <div id="heatmap-grid" class="heatmap-grid"></div>
           <div class="heatmap-legend">
@@ -172,13 +255,6 @@
             <span class="hm-cell hm-l4"></span>
             <span>Más</span>
           </div>
-        </section>
-
-        <section class="stats-section">
-          <div class="stats-section-header">
-            <h3>Previsión próximos 7 días</h3>
-          </div>
-          <div id="forecast-bars" class="forecast-bars"></div>
         </section>
       </div>
     </main>
@@ -260,8 +336,16 @@
         </section>
 
         <section class="settings-group">
-          <h3 class="settings-group-title">Estado offline y almacenamiento</h3>
-          <div id="settings-storage-card" class="settings-card settings-status-list"></div>
+          <details class="settings-accordion">
+            <summary class="settings-accordion-summary">
+              <span class="settings-row-main">
+                <span class="settings-row-title">Estado offline y almacenamiento</span>
+                <span id="settings-storage-brief" class="settings-row-sub">Ver detalles de caché y base de datos</span>
+              </span>
+              <span class="settings-accordion-arrow">›</span>
+            </summary>
+            <div id="settings-storage-card" class="settings-accordion-body settings-status-list"></div>
+          </details>
         </section>
       </div>
     </main>
@@ -695,6 +779,6 @@
   <!-- Input oculto para restaurar respaldo JSON -->
   <input type="file" id="json-file-input" accept=".json,application/json" class="hidden" />
 
-  <script src="app.js?v=14"></script>
+  <script src="app.js?v=15"></script>
 </body>
 </html>
