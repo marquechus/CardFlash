@@ -7,8 +7,9 @@
  */
 window.CARDFLASH_EXAM_PACK = {
   id: "netzwerk-a22-etest-0912",
+  version: 2,
   title: "E-Test A2.2 (Netzwerk neu K7–K9)",
-  subtitle: "5 mazos temáticos + 4 guías de gramática · S. 6–11, 16–21, 26–28 y Mitschrift 25.11.",
+  subtitle: "5 mazos temáticos ampliados + 4 guías de gramática · S. 6–11, 16–21, 26–28 y Mitschrift 25.11.",
   decks: [
     {
       name: "E-Test · K7 Movilidad y Ciudad",
@@ -19,9 +20,11 @@ window.CARDFLASH_EXAM_PACK = {
       },
       cards: [
         // Verkehrsmittel & Infrastruktur
+        { front: "das Verkehrsmittel, -", meaning: "el medio de transporte", example: "Welches Verkehrsmittel nutzt du im Alltag?" },
         { front: "die Straßenbahn, -en", meaning: "el tranvía", example: "Ich fahre jeden Morgen mit der Straßenbahn." },
         { front: "die Seilbahn, -en", meaning: "el teleférico", example: "Mit der Seilbahn fahren wir auf den Berg." },
         { front: "das Fahrzeug, -e", meaning: "el vehículo", example: "Man kann das Fahrzeug flexibel in der Stadt abstellen." },
+        { front: "der Pkw, -s / das Kfz, -s", meaning: "el coche particular / el vehículo motorizado", example: "Viele Pendler fahren mit dem Pkw zur Arbeit." },
         { front: "der Führerschein, -e", meaning: "el carnet de conducir", example: "Braucht man für einen E-Scooter einen Führerschein?" },
         { front: "das Parkhaus, \"-er", meaning: "el aparcamiento (edificio)", example: "In der Innenstadt parke ich immer im Parkhaus." },
         { front: "der Parkplatz, \"-e", meaning: "la plaza de aparcamiento", example: "Hier findet man leider keinen freien Parkplatz." },
@@ -32,6 +35,12 @@ window.CARDFLASH_EXAM_PACK = {
         { front: "die Ampel, -n", meaning: "el semáforo", example: "Das Auto steht an der roten Ampel." },
         { front: "die Baustelle, -n", meaning: "la obra (en la calle)", example: "Wegen der Baustelle gibt es heute Stau." },
         { front: "die Panne, -n", meaning: "la avería", example: "Unser Auto hat auf der Autobahn eine Panne." },
+        { front: "der Motor, -en / der Reifen, -", meaning: "el motor / el neumático", example: "Der Motor macht ein komisches Geräusch." },
+        { front: "das Kennzeichen, -", meaning: "la matrícula (del coche)", example: "Ich habe mir das Kennzeichen leider nicht gemerkt." },
+        { front: "die Tankstelle, -n", meaning: "la gasolinera", example: "An der nächsten Tankstelle müssen wir halten." },
+        { front: "das Benzin (Sg.) / der Diesel (Sg.)", meaning: "la gasolina / el diésel", example: "Das Auto braucht Benzin, keinen Diesel." },
+        { front: "die Garage, -n", meaning: "el garaje", example: "Nachts steht mein Fahrrad in der Garage." },
+        { front: "der TÜV (Sg.)", meaning: "la inspección técnica (ITV alemana)", example: "Mein Auto muss nächsten Monat zum TÜV." },
         { front: "die Innenstadt, \"-e", meaning: "el centro de la ciudad", example: "In der Innenstadt sollten weniger Autos fahren." },
         { front: "die Großstadt, \"-e", meaning: "la gran ciudad", example: "In einer Großstadt sind Bus und Bahn sehr praktisch." },
         { front: "die Linie, -n", meaning: "la línea (de bus/metro)", example: "Nehmen Sie die Linie 4 bis zum Bahnhof." },
@@ -39,36 +48,70 @@ window.CARDFLASH_EXAM_PACK = {
         { front: "die Richtung, -en", meaning: "la dirección", example: "Fährt diese U-Bahn in Richtung Zentrum?" },
         { front: "die Luft (Sg.)", meaning: "el aire", example: "Weniger Autos bedeuten bessere Luft in der Stadt." },
         { front: "das Chaos (Sg.)", meaning: "el caos", example: "Bei Schnee gibt es auf den Straßen oft Chaos." },
+        // Zug & Flugzeug
+        { front: "der Zug, \"-e / die Zugfahrt, -en", meaning: "el tren / el viaje en tren", example: "Die Zugfahrt nach Berlin war sehr ruhig." },
+        { front: "der Bahnhof, \"-e / das Gleis, -e", meaning: "la estación de tren / el andén (vía)", example: "Der ICE fährt heute von Gleis 7 ab." },
+        { front: "der Koffer, -", meaning: "la maleta", example: "Wohin kann ich meinen Koffer stellen?" },
+        { front: "die Monatskarte, -n", meaning: "el abono mensual", example: "Für Pendler ist eine Monatskarte viel billiger." },
+        { front: "die Platzreservierung, -en", meaning: "la reserva de asiento", example: "Am Wochenende empfiehlt sich eine Platzreservierung." },
+        { front: "das Bordbistro, -s", meaning: "la cafetería del tren", example: "Im Bordbistro gibt es Kaffee und Snacks." },
+        { front: "das Kinderabteil, -e / der Kinderwagen, -", meaning: "el compartimento infantil / el carrito de bebé", example: "Familien sitzen gern im Kinderabteil." },
+        { front: "der Notruf, -e / der Nothalt", meaning: "la llamada de emergencia / la parada de emergencia", example: "Im Zug gibt es einen Notruf für Notfälle." },
+        { front: "abfliegen (fliegt ab, ist abgeflogen) / der Abflug", meaning: "despegar / el despegue", example: "Unser Flugzeug fliegt um 9 Uhr ab." },
+        { front: "landen / buchen", meaning: "aterrizar / reservar", example: "Wir haben den Flug online gebucht." },
         // Collocations clave (Welches Wort passt?)
         { front: "im Stau stehen", meaning: "estar en un atasco", example: "Ich komme später, ich stehe im Stau." },
         { front: "Verspätung haben", meaning: "tener retraso", example: "Der Zug hat heute leider 20 Minuten Verspätung." },
         { front: "den Anschluss verpassen", meaning: "perder el enlace / la conexión", example: "Wegen der Verspätung habe ich meinen Anschluss verpasst." },
+        { front: "den Bus nehmen / verpassen", meaning: "coger / perder el autobús", example: "Beeil dich, sonst verpassen wir den Bus!" },
+        { front: "einen Parkplatz suchen / finden", meaning: "buscar / encontrar aparcamiento", example: "Im Zentrum sucht man oft lange einen Parkplatz." },
+        { front: "eine App nutzen / herunterladen", meaning: "usar / descargar una aplicación", example: "Für das Carsharing muss man zuerst die App herunterladen." },
         { front: "umsteigen (steigt um, ist umgestiegen)", meaning: "hacer transbordo", example: "Am Hauptbahnhof müssen wir in die S-Bahn umsteigen." },
         { front: "zu Fuß gehen", meaning: "ir a pie", example: "Der Weg ist kurz, ich gehe lieber zu Fuß." },
         { front: "tanken", meaning: "repostar (gasolina)", example: "Wir müssen vor der langen Fahrt noch tanken." },
         { front: "eine Fahrkarte kaufen", meaning: "comprar un billete", example: "Wo kann ich hier eine Fahrkarte kaufen?" },
         { front: "alle Plätze sind besetzt", meaning: "todos los asientos están ocupados", example: "Im Zug sind leider alle Plätze besetzt." },
         { front: "ein Fahrzeug abstellen", meaning: "aparcar / dejar un vehículo", example: "Wo darf man das E-Bike nach der Fahrt abstellen?" },
-        // Carsharing / Bikesharing & Meinung
+        { front: "ein Problem lösen", meaning: "resolver un problema", example: "Der Kundenservice hat das Problem schnell gelöst." },
+        { front: "pendeln", meaning: "desplazarse diariamente al trabajo/estudio", example: "Er pendelt jeden Tag eine Stunde nach München." },
+        { front: "bremsen", meaning: "frenar", example: "An der roten Ampel muss man rechtzeitig bremsen." },
+        { front: "weiterfahren (fährt weiter, ist weitergefahren)", meaning: "continuar el viaje / seguir adelante", example: "Der Mann fragt, wann der Zug weiterfährt." },
+        { front: "vorbeigehen (geht vorbei, ist vorbeigegangen)", meaning: "pasar por delante de", example: "Gehen Sie am Kaufhaus vorbei." },
+        { front: "sich beeilen", meaning: "darse prisa", example: "Wir müssen uns beeilen, der Zug fährt gleich ab!" },
+        { front: "leihen (lieh, geliehen)", meaning: "alquilar / tomar prestado", example: "In der Stadt kann man leicht ein Fahrrad leihen." },
+        { front: "übernachten", meaning: "pasar la noche / alojarse", example: "Nach dem Konzert übernachten wir im Hotel." },
+        { front: "eingeben / wählen", meaning: "introducir (PIN/datos) / elegir", example: "Geben Sie Ihre PIN am Bordcomputer ein." },
+        { front: "erfragen", meaning: "averiguar / preguntar información", example: "Am Schalter kann man die Abfahrtszeiten erfragen." },
+        { front: "zusammenfassen", meaning: "resumir", example: "Fassen Sie die wichtigsten Argumente kurz zusammen." },
+        { front: "sich überlegen / vorhaben", meaning: "reflexionar / tener planeado", example: "Was hast du am Wochenende vor?" },
+        { front: "versprechen (verspricht, versprochen)", meaning: "prometer", example: "Ich komme pünktlich, versprochen!" },
+        // Carsharing / Bikesharing & Meinung & Adverbien
         { front: "sich registrieren", meaning: "registrarse", example: "Zuerst muss man sich in der App registrieren." },
         { front: "telefonisch erreichen", meaning: "localizar / contactar por teléfono", example: "Sie können den Kundenservice rund um die Uhr telefonisch erreichen." },
         { front: "der Kundenservice (Sg.)", meaning: "el servicio de atención al cliente", example: "Bei Problemen rufen Sie den Kundenservice an." },
+        { front: "der Tarif, -e / die Kreditkarte, -n", meaning: "la tarifa / la tarjeta de crédito", example: "Welcher Tarif ist für mich am günstigsten?" },
         { front: "die Kaution, -en", meaning: "la fianza / depósito", example: "Muss man beim Ausleihen eine Kaution bezahlen?" },
         { front: "die Versicherung, -en", meaning: "el seguro", example: "Ist eine Versicherung im Preis inklusive?" },
         { front: "versichert sein", meaning: "estar asegurado", example: "Ja, alle Fahrer sind automatisch versichert." },
+        { front: "der Vorteil, -e / der Nachteil, -e", meaning: "la ventaja / la desventaja", example: "Was sind die Vorteile und Nachteile von Carsharing?" },
+        { front: "die Lösung, -en / der Vorschlag, \"-e", meaning: "la solución / la propuesta", example: "Das ist ein guter Lösungsvorschlag für das Verkehrsproblem." },
+        { front: "die Untersuchung, -en", meaning: "el estudio / la investigación", example: "Untersuchungen zeigen, dass immer mehr Menschen Rad fahren." },
         { front: "die Konsequenz, -en", meaning: "la consecuencia", example: "Das Verbot hat positive Konsequenzen für die Umwelt." },
         { front: "das Konzept, -e", meaning: "el concepto / plan", example: "Ich finde das neue Mobilitätskonzept sehr gut." },
         { front: "reduzieren", meaning: "reducir", example: "Wir müssen den Verkehr in der Stadt reduzieren." },
         { front: "umweltfreundlich", meaning: "ecológico / respetuoso con el medio ambiente", example: "Fahrradfahren ist gesund und umweltfreundlich." },
-        { front: "flexibel", meaning: "flexible", example: "Mit Carsharing bleibt man sehr flexibel." },
+        { front: "flexibel / pünktlich", meaning: "flexible / puntual", example: "Die Bahn ist leider nicht immer pünktlich." },
+        { front: "geradeaus / dorthin / unterwegs", meaning: "todo recto / hacia allí / de camino", example: "Gehen Sie immer geradeaus bis zur Ampel." },
         { front: "vorwärts / rückwärts", meaning: "hacia delante / hacia atrás", example: "Im Stau geht es weder vorwärts noch rückwärts." },
         { front: "die Meinung, -en", meaning: "la opinión", example: "Ich bin der Meinung, dass Busse kostenlos sein sollten." },
-        { front: "sinnvoll", meaning: "útil / con sentido", example: "Für mich ist ein Jobticket sehr sinnvoll." },
+        { front: "sinnvoll / nötig", meaning: "útil / necesario", example: "Für mich ist ein Jobticket sehr sinnvoll." },
         { front: "unpraktisch", meaning: "poco práctico", example: "Bei Regen finde ich das Fahrrad unpraktisch." },
-        { front: "nervig", meaning: "molesto / pesado", example: "Ständiges Warten an der Ampel ist echt nervig." },
+        { front: "nervig / ärgerlich / genervt", meaning: "molesto / enfadado / harto", example: "Ständiges Warten an der Ampel ist echt nervig." },
         { front: "ungeduldig", meaning: "impaciente", example: "Nach 30 Minuten im Stau werde ich ungeduldig." },
         { front: "ewig", meaning: "eterno / muchísimo tiempo", example: "Das dauert ja ewig!" },
-        { front: "dafür / dagegen sein", meaning: "estar a favor / en contra", example: "Ich bin dafür, dass man mehr Radwege baut." }
+        { front: "etwa / sogar / allgemein", meaning: "aproximadamente / incluso / en general", example: "Etwa ein Drittel der Leute fährt mit dem Rad." },
+        { front: "dafür / dagegen sein", meaning: "estar a favor / en contra", example: "Ich bin dafür, dass man mehr Radwege baut." },
+        { front: "recht haben", meaning: "tener razón", example: "Da hast du recht, das dauert wirklich zu lange." }
       ]
     },
     {
@@ -82,36 +125,60 @@ window.CARDFLASH_EXAM_PACK = {
         // Lernen & Prüfungen
         { front: "Fotos / Bilder bearbeiten", meaning: "editar fotos / imágenes", example: "Im Kurs lerne ich, wie man Fotos professionell bearbeitet." },
         { front: "abonnieren", meaning: "suscribirse (a un canal/revista)", example: "Ich habe einen deutschen Podcast abonniert." },
-        { front: "üben", meaning: "practicar", example: "Wenn man ein Instrument lernt, muss man täglich üben." },
+        { front: "üben / die Aussprache üben", meaning: "practicar / practicar la pronunciación", example: "Wenn man ein Instrument lernt, muss man täglich üben." },
+        { front: "Wörter wiederholen", meaning: "repasar palabras", example: "Abends wiederhole ich zehn Minuten lang neue Wörter." },
+        { front: "den Stoff durchgehen / wiederholen", meaning: "repasar el temario", example: "Vor dem Test gehen wir den ganzen Stoff noch einmal durch." },
         { front: "die Disziplin (Sg.)", meaning: "la disciplina", example: "Für das Selbststudium braucht man viel Disziplin." },
-        { front: "notwendig", meaning: "necesario", example: "Regelmäßige Pausen sind beim Lernen notwendig." },
+        { front: "notwendig / erforderlich", meaning: "necesario / obligatorio", example: "Regelmäßige Pausen sind beim Lernen notwendig." },
         { front: "die Prüfung, -en", meaning: "el examen", example: "Am 9. Dezember schreiben wir eine Deutschprüfung." },
         { front: "die Abschlussprüfung, -en", meaning: "el examen final", example: "Sie lernt intensiv für ihre Abschlussprüfung." },
         { front: "die Führerscheinprüfung, -en", meaning: "el examen de conducir", example: "Er hat die Führerscheinprüfung sofort bestanden." },
+        { front: "eine gute / schlechte Note bekommen", meaning: "sacar una buena / mala nota", example: "Wenn du gut übst, bekommst du eine gute Note." },
+        { front: "Angst vor Prüfungen haben", meaning: "tener miedo a los exámenes", example: "Viele Studierende haben Angst vor mündlichen Prüfungen." },
+        { front: "einen Fehler machen", meaning: "cometer un error", example: "Hab keine Angst, beim Sprechen Fehler zu machen!" },
+        { front: "sich gut auf die Prüfung vorbereiten", meaning: "prepararse bien para el examen", example: "Mit Karteikarten bereitet man sich gut auf die Prüfung vor." },
         { front: "mündlich / schriftlich", meaning: "oral / escrito", example: "Die Prüfung hat einen schriftlichen und einen mündlichen Teil." },
         { front: "der Stoff (Sg.)", meaning: "la materia / el temario", example: "Der Stoff für den Test ist ziemlich umfangreich." },
         { front: "sich den Stoff merken", meaning: "memorizar / retener el temario", example: "Mit Karteikarten kann ich mir den Stoff besser merken." },
         { front: "der Zeitplan, \"-e", meaning: "el horario / plan de estudio", example: "Du solltest dir einen realistischen Zeitplan machen." },
+        { front: "einplanen / verplanen", meaning: "planificar (incluir) / llenar de planes", example: "Man sollte auch Pausen fest einplanen." },
         { front: "realistisch", meaning: "realista", example: "Setz dir realistische Ziele für jeden Tag!" },
         { front: "sich konzentrieren (auf + Akk)", meaning: "concentrarse (en)", example: "Bei lauter Musik kann ich mich nicht konzentrieren." },
+        { front: "das Handy ausmachen", meaning: "apagar el móvil", example: "Beim Lernen solltest du das Handy ausmachen." },
         { front: "aufgeregt / nervös", meaning: "nervioso / agitado", example: "Vor wichtigen Prüfungen bin ich immer sehr aufgeregt." },
-        { front: "die Erfahrung, -en", meaning: "la experiencia", example: "Sie hat schon viel Erfahrung im Unterrichten." },
-        { front: "der Ratschlag, \"-e", meaning: "el consejo", example: "Kannst du mir einen guten Ratschlag geben?" },
+        { front: "die Nervosität / die Magenschmerzen (Pl.)", meaning: "el nerviosismo / el dolor de estómago", example: "Vor Nervosität habe ich oft Magenschmerzen." },
+        { front: "tief durchatmen", meaning: "respirar hondo", example: "Vor der Prüfung solltest du tief durchatmen." },
+        { front: "einen Spaziergang machen", meaning: "dar un paseo", example: "Nach zwei Stunden Lernen mache ich einen Spaziergang im Wald." },
+        { front: "an sich selbst glauben", meaning: "creer en uno mismo", example: "Du schaffst das, du musst nur an dich selbst glauben!" },
+        { front: "jemanden unterstützen", meaning: "apoyar a alguien", example: "Meine Lerngruppe unterstützt mich sehr." },
+        { front: "die Bücherei, -en / das Wörterbuch, \"-er", meaning: "la biblioteca / el diccionario", example: "In der Bücherei kann man ruhig lernen." },
+        { front: "die Sprechstunde, -n / das Sekretariat, -e", meaning: "la hora de tutoría / la secretaría", example: "Fragen zur Prüfung stellen Sie in der Sprechstunde." },
+        { front: "der Kursleiter, - / der Prüfer, -", meaning: "el profesor del curso / el examinador", example: "Die Prüferin war sehr freundlich." },
+        { front: "die Erfahrung, -en / erfahren", meaning: "la experiencia / experimentado", example: "Sie hat schon viel Erfahrung im Unterrichten." },
+        { front: "der Ratschlag, \"-e / der Tipp, -s / der Trick, -s", meaning: "el consejo / el truco", example: "Kannst du mir einen guten Ratschlag geben?" },
+        { front: "die Beratung, -en / die Förderung, -en", meaning: "el asesoramiento / el apoyo educativo", example: "Die Uni bietet kostenlose Lernberatung an." },
         { front: "die Erholung (Sg.)", meaning: "el descanso / recuperación", example: "Nach dem Lernen braucht der Kopf Erholung." },
         { front: "die Energie (Sg.)", meaning: "la energía", example: "Sport gibt mir neue Energie zum Weiterlernen." },
         { front: "verschieben (verschob, verschoben)", meaning: "posponer / aplazar", example: "Man sollte das Lernen nicht auf den letzten Tag verschieben." },
+        { front: "unternehmen (unternimmt, unternommen)", meaning: "hacer / emprender (una actividad)", example: "Am Wochenende solltest du etwas Schönes mit Freunden unternehmen." },
+        { front: "vergessen (vergisst, vergessen) / schaffen", meaning: "olvidar / lograr", example: "Vergiss nicht, Pausen zu machen — dann schaffst du es!" },
+        { front: "zurechtkommen (kommt zurecht, ist zurechtgekommen)", meaning: "apañárselas / arreglárselas", example: "Kommst du mit der Aufgabe gut zurecht?" },
+        { front: "dazulernen", meaning: "aprender algo nuevo / seguir aprendiendo", example: "Man lernt im Leben immer etwas dazu." },
         { front: "das Stipendium, Stipendien", meaning: "la beca", example: "Er hat sich für ein Stipendium im Ausland beworben." },
         { front: "sich beschweren (über + Akk)", meaning: "quejarse (de)", example: "Die Nachbarn haben sich über die laute Musik beschwert." },
         { front: "sich Sorgen machen", meaning: "preocuparse", example: "Mach dir keine Sorgen, du schaffst die Prüfung!" },
-        { front: "pensioniert", meaning: "jubilado", example: "Mein Großvater ist pensioniert und lernt jetzt Klavier." },
+        { front: "pensioniert / die Rente, -n", meaning: "jubilado / la pensión", example: "Mein Großvater ist pensioniert und lernt jetzt Klavier." },
         { front: "die Gitarre, -n / das Klavier, -e", meaning: "la guitarra / el piano", example: "Sie spielt seit drei Jahren Gitarre und Klavier." },
         { front: "das Instrument, -e", meaning: "el instrumento", example: "Welches Instrument möchtest du gern lernen?" },
-        // Beruf Sprache: Dolmetschen & Übersetzen
+        { front: "faul ↔ fleißig", meaning: "perezoso ↔ trabajador", example: "Wer fleißig übt, besteht den Test leichter." },
+        { front: "nervös ↔ ruhig / doof ↔ klug", meaning: "nervioso ↔ tranquilo / tonto ↔ listo", example: "Bleib ruhig und lies die Frage genau!" },
+        // Beruf Sprache, Präsentation & Alltag
         { front: "der Gebärdendolmetscher, -", meaning: "el intérprete de lengua de signos", example: "Ein Gebärdendolmetscher hilft gehörlosen Menschen." },
         { front: "dolmetschen", meaning: "interpretar (traducción oral)", example: "Sie dolmetscht auf internationalen Konferenzen." },
         { front: "der Übersetzer, - / die Übersetzerin, -nen", meaning: "el traductor / la traductora", example: "Er arbeitet als Übersetzer für technische Texte." },
         { front: "übersetzen", meaning: "traducir (textos escritos)", example: "Ich muss diesen Vertrag ins Spanische übersetzen." },
         { front: "die Übersetzung, -en", meaning: "la traducción", example: "Die Übersetzung muss bis Freitag fertig sein." },
+        { front: "Sprachen beherrschen", meaning: "dominar idiomas", example: "Als Dolmetscherin muss man beide Sprachen perfekt beherrschen." },
         { front: "eine Ausbildung abschließen", meaning: "completar / terminar una formación", example: "Nach drei Jahren hat sie ihre Ausbildung abgeschlossen." },
         { front: "die Behörde, -n", meaning: "la administración pública / oficina oficial", example: "Dolmetscher begleiten Menschen oft zu Behörden." },
         { front: "das Standesamt, \"-er", meaning: "el registro civil", example: "Die Hochzeit findet morgen im Standesamt statt." },
@@ -130,7 +197,18 @@ window.CARDFLASH_EXAM_PACK = {
         { front: "die Kommunikation (Sg.)", meaning: "la comunicación", example: "Eine gute Kommunikation ist im Team sehr wichtig." },
         { front: "klappen", meaning: "funcionar / salir bien", example: "Keine Angst, beim nächsten Mal klappt es bestimmt!" },
         { front: "der Vertrag, \"-e", meaning: "el contrato", example: "Vor dem Unterschreiben lese ich den Vertrag genau." },
-        { front: "der Prospekt, -e / der Katalog, -e", meaning: "el folleto / el catálogo", example: "Sie übersetzt Prospekte und Kataloge für Hotels." }
+        { front: "unterschreiben", meaning: "firmar", example: "Bitte unterschreiben Sie hier unten auf dem Dokument." },
+        { front: "der Prospekt, -e / der Katalog, -e", meaning: "el folleto / el catálogo", example: "Sie übersetzt Prospekte und Kataloge für Hotels." },
+        { front: "eine Präsentation halten", meaning: "dar una presentación", example: "Morgen muss ich vor dem Kurs eine Präsentation halten." },
+        { front: "vortragen / frei sprechen", meaning: "exponer / hablar sin leer", example: "Beim Vortragen sollte man möglichst frei sprechen." },
+        { front: "die Einleitung / die Gliederung / der Hauptteil / der Schluss", meaning: "introducción / estructura / desarrollo / conclusión", example: "Eine gute Gliederung hilft den Zuhörern." },
+        { front: "Stichwörter notieren", meaning: "anotar palabras clave", example: "Notiere dir nur Stichwörter auf den Kärtchen." },
+        { front: "reparieren / das Werkzeug, -e", meaning: "reparar / la herramienta", example: "Im Repair-Café reparieren Freiwillige kaputte Sachen." },
+        { front: "gebraucht / wegwerfen", meaning: "de segunda mano / tirar a la basura", example: "Man muss kaputte Dinge nicht sofort wegwerfen." },
+        { front: "der/die Freiwillige, -n / voneinander lernen", meaning: "el voluntario / aprender unos de otros", example: "In dem Projekt lernen Jung und Alt voneinander." },
+        { front: "die Besprechung, -en / Feierabend haben", meaning: "la reunión / terminar la jornada laboral", example: "Um 17 Uhr haben wir endlich Feierabend." },
+        { front: "tagsüber / um Mitternacht", meaning: "durante el día / a medianoche", example: "Tagsüber arbeite ich, abends lerne ich Deutsch." },
+        { front: "übrigens / sowieso / unbedingt", meaning: "por cierto / de todas formas / sin falta", example: "Du solltest dir diesen Film unbedingt ansehen!" }
       ]
     },
     {
@@ -142,6 +220,7 @@ window.CARDFLASH_EXAM_PACK = {
       },
       cards: [
         // Sportarten + Geräte (S. 26 & Mitschrift S. 6)
+        { front: "die Sportart, -en / der Gegenstand, \"-e", meaning: "el deporte (disciplina) / el objeto", example: "Welche Sportart machst du am liebsten?" },
         { front: "Mountainbike fahren · der Helm, -e", meaning: "hacer bici de montaña · el casco", example: "Zum Mountainbikefahren braucht man ein Mountainbike und einen Helm." },
         { front: "surfen · das Surfbrett, -er", meaning: "hacer surf · la tabla de surf", example: "Zum Surfen braucht man ein Surfbrett." },
         { front: "tauchen · die Taucherbrille, -n", meaning: "bucear · las gafas de buceo", example: "Zum Tauchen braucht man eine Taucherbrille." },
@@ -151,27 +230,46 @@ window.CARDFLASH_EXAM_PACK = {
         { front: "Tennis spielen · der Schläger, -", meaning: "jugar al tenis · la raqueta", example: "Zum Tennisspielen braucht man einen Schläger." },
         { front: "Volleyball spielen · der Volleyball, \"-e", meaning: "jugar al voleibol · el balón de voleibol", example: "Zum Volleyballspielen braucht man ein Netz und einen Volleyball." },
         { front: "Yoga machen · die Matte, -n", meaning: "hacer yoga · la esterilla", example: "Zum Yogamachen braucht man eine Matte." },
+        { front: "klettern · der Klettergurt, -e", meaning: "escalar · el arnés de escalada", example: "Zum Klettern in den Bergen braucht man einen Klettergurt." },
         { front: "reiten (ritt, ist geritten)", meaning: "montar a caballo", example: "Am Wochenende geht sie gern reiten." },
-        { front: "klettern", meaning: "escalar", example: "In den Alpen kann man wunderbar klettern." },
-        // Sport, Fans & Verben (S. 26–28)
+        { front: "das Kitesurfen (Sg.)", meaning: "el kitesurf", example: "Beim Kitesurfen fliegt man fast über das Wasser." },
+        // Sport, Fans, Verben & Kollokationen (S. 26–28 + S. 102–113)
+        { front: "das Tor, -e / ein Tor schießen", meaning: "el gol (o portería) / marcar un gol", example: "Kurz vor Schluss hat unsere Mannschaft ein Tor geschossen." },
+        { front: "werfen (wirft, geworfen)", meaning: "lanzar / tirar", example: "Wirf den Ball bitte zu mir!" },
+        { front: "die Kondition (Sg.)", meaning: "la forma física / resistencia", example: "Ich muss mehr trainieren, ich habe noch nicht genug Kondition." },
+        { front: "der Wettbewerb, -e / teilnehmen an (+ Dat)", meaning: "la competición / participar en", example: "Nächsten Monat nimmt sie an einem Wettbewerb teil." },
+        { front: "eine Medaille / einen Titel gewinnen", meaning: "ganar una medalla / un título", example: "Bei den Spielen hat er eine Goldmedaille gewonnen." },
         { front: "der Erfolg, -e", meaning: "el éxito", example: "Der Sieg im Finale war ein großer Erfolg." },
         { front: "gewinnen (gewann, gewonnen)", meaning: "ganar", example: "Ich hoffe, dass unsere Mannschaft heute gewinnt." },
         { front: "verlieren (verlor, verloren)", meaning: "perder", example: "Leider haben wir das Spiel 1:2 verloren." },
+        { front: "den Sieg verdienen", meaning: "merecer la victoria", example: "Nach diesem tollen Spiel hat das Team den Sieg verdient." },
+        { front: "die Riesenchance, -n / die Halbzeit, -en", meaning: "la gran ocasión / el descanso (medio tiempo)", example: "In der zweiten Halbzeit gab es eine Riesenchance." },
         { front: "die Gesundheit (Sg.)", meaning: "la salud", example: "Regelmäßiger Sport ist gut für die Gesundheit." },
-        { front: "sich entspannen", meaning: "relajarse", example: "Beim Yoga kann ich mich nach der Arbeit entspannen." },
+        { front: "sich bewegen", meaning: "moverse / hacer ejercicio", example: "Es ist wichtig, sich an der frischen Luft zu bewegen." },
+        { front: "sich entspannen / sich ausruhen", meaning: "relajarse / descansar", example: "Beim Yoga kann ich mich nach der Arbeit entspannen." },
         { front: "seine Grenzen kennenlernen", meaning: "conocer sus propios límites", example: "Beim Extremsport lernt man seine Grenzen kennen." },
+        { front: "gute Laune haben", meaning: "estar de buen humor", example: "Nach einer Stunde Joggen habe ich immer gute Laune." },
         { front: "der Sportverein, -e", meaning: "el club deportivo", example: "Seit letztem Jahr bin ich in einem Sportverein." },
-        { front: "die Mannschaft, -en", meaning: "el equipo (deportivo)", example: "Unsere Mannschaft trainiert zweimal pro Woche." },
-        { front: "der Fan, -s", meaning: "el aficionado / fan", example: "Die Fans feiern den Sieg im Stadion." },
+        { front: "die Mannschaft, -en / das Team, -s", meaning: "el equipo (deportivo)", example: "Unsere Mannschaft trainiert zweimal pro Woche." },
+        { front: "der Fan, -s / treu", meaning: "el aficionado / fiel", example: "Die treuen Fans feiern den Sieg im Stadion." },
+        { front: "das Vorbild, -er / sympathisch", meaning: "el modelo a seguir / simpático", example: "Die Sportlerin ist ein Vorbild für viele Jugendliche." },
+        { front: "sich benehmen (benimmt sich, benommen)", meaning: "comportarse", example: "Er benimmt sich schon wie ein richtiger Fußballstar." },
         { front: "der Fanartikel, -", meaning: "el artículo de merchandising / fan", example: "Im Shop gibt es Trikots und andere Fanartikel." },
         { front: "der Schal, -s", meaning: "la bufanda", example: "Er trägt im Stadion immer einen Schal seines Vereins." },
         { front: "die Lieblingsband, -s", meaning: "el grupo de música favorito", example: "Nächste Woche gibt meine Lieblingsband ein Konzert." },
         { front: "ausfallen (fällt aus, ist ausgefallen)", meaning: "cancelarse / suspenderse", example: "Wegen des starken Regens fällt das Training heute aus." },
-        { front: "die Radtour, -en", meaning: "la excursión en bicicleta", example: "Am Sonntag machen wir eine lange Radtour am Fluss." },
+        { front: "die Radtour, -en / die Wanderung, -en", meaning: "la excursión en bici / la ruta de senderismo", example: "Am Sonntag machen wir eine lange Radtour am Fluss." },
+        { front: "die Strecke, -n / entfernt", meaning: "el recorrido (ruta) / distante (a X km)", example: "Salzburg ist nur 40 km entfernt." },
+        { front: "die Natur / die Umgebung / der Nationalpark", meaning: "la naturaleza / los alrededores / el parque nacional", example: "Im Nationalpark wandert man durch wunderschöne Natur." },
+        { front: "das Tal, \"-er / die Höhle, -n", meaning: "el valle / la cueva", example: "Sie wandern mit einem Führer durch die Höhle." },
+        { front: "der Strand, \"-e / der Leuchtturm, \"-e", meaning: "la playa / el faro", example: "Vom Leuchtturm hat man einen schönen Blick über das Meer." },
         { front: "der Wetterbericht, -e", meaning: "el parte meteorológico", example: "Laut Wetterbericht soll es morgen sonnig werden." },
-        { front: "basteln", meaning: "hacer manualidades", example: "Die Kinder basteln eine bunte Kette." },
-        { front: "die Kette, -n", meaning: "el collar / la cadena", example: "Sie hat eine schöne Kette aus Holz gebastelt." },
-        { front: "die Umgangssprache (Sg.)", meaning: "el lenguaje coloquial", example: "„Echt blöd!“ und „So ein Mist!“ sind Umgangssprache." }
+        { front: "der Nebel, - / trocken / stark regnen", meaning: "la niebla / seco / llover fuerte", example: "Am Morgen gibt es Nebel, aber ab Mittag bleibt es trocken." },
+        { front: "basteln / die Kette, -n", meaning: "hacer manualidades / el collar", example: "Die Kinder basteln eine bunte Kette." },
+        { front: "die Umgangssprache (Sg.)", meaning: "el lenguaje coloquial", example: "„Echt blöd!“ und „So ein Mist!“ sind Umgangssprache." },
+        { front: "sich von etwas trennen", meaning: "deshacerse / separarse de algo", example: "Ich kann mich von meinem alten Schläger nicht trennen." },
+        { front: "die Begeisterung / die Hoffnung / die Enttäuschung", meaning: "el entusiasmo / la esperanza / la decepción", example: "Nach der Niederlage war die Enttäuschung groß." },
+        { front: "das Glück (Sg.) / das Pech (Sg.)", meaning: "la suerte / la mala suerte", example: "So ein Glück — wir haben noch Tickets bekommen!" }
       ]
     },
     {
@@ -182,25 +280,31 @@ window.CARDFLASH_EXAM_PACK = {
         newPerDay: 25
       },
       cards: [
-        // K7: Informationen erfragen
+        // K7: Informationen erfragen & Wegbeschreibung
         { front: "Könnten Sie mir sagen, ...?", meaning: "¿Podría decirme...? (pregunta indirecta cortés)", example: "Könnten Sie mir sagen, wann der nächste Zug abfährt?" },
         { front: "Entschuldigung, wissen Sie, ...?", meaning: "Disculpe, ¿sabe usted...?", example: "Entschuldigung, wissen Sie, ob dieser Bus zum Bahnhof fährt?" },
         { front: "Darf ich Sie fragen, ...?", meaning: "¿Puedo preguntarle...?", example: "Darf ich Sie fragen, wie viel das Ticket kostet?" },
         { front: "Ich möchte gern wissen, ...", meaning: "Me gustaría saber...", example: "Ich möchte gern wissen, wo man hier parken kann." },
         { front: "Mich interessiert, ...", meaning: "Me interesa (saber)...", example: "Mich interessiert, ob man eine Kaution zahlen muss." },
+        { front: "Geh immer geradeaus. / An der zweiten Straße links.", meaning: "Ve todo recto. / En la segunda calle a la izquierda.", example: "Geh immer geradeaus und dann an der Ampel rechts." },
         // K7: Meinung sagen & Ungeduld
         { front: "Ich bin der Meinung, dass ...", meaning: "Soy de la opinión de que...", example: "Ich bin der Meinung, dass es mehr Radwege geben sollte." },
         { front: "Ich bin dafür / dagegen, weil ...", meaning: "Estoy a favor / en contra porque...", example: "Ich bin dafür, weil die Luft dann besser ist." },
+        { front: "Ich finde ... keine gute Idee, weil ...", meaning: "No me parece buena idea..., porque...", example: "Ich finde das Verbot keine gute Idee, weil viele pendeln." },
         { front: "Für mich ist ... sinnvoll / unpraktisch.", meaning: "Para mí ... tiene sentido / es poco práctico.", example: "Für mich ist ein Auto in der Innenstadt unpraktisch." },
+        { front: "Es geht auch anders.", meaning: "También se puede hacer de otra manera.", example: "Man braucht nicht immer ein Auto — es geht auch anders." },
         { front: "Mensch, wann geht es weiter?", meaning: "¡Hombre, cuándo seguimos! (impaciencia)", example: "Wir stehen schon 20 Minuten hier — Mensch, wann geht es weiter?" },
         { front: "Ist das nervig! / Das dauert ja ewig!", meaning: "¡Qué pesado! / ¡Esto tarda una eternidad!", example: "Schon wieder eine rote Ampel — ist das nervig!" },
-        // K8: Ratschläge & Nicht verstehen
+        // K8: Ratschläge, Nicht verstehen & Präsentation
         { front: "Du solltest ... (+ Infinitiv am Ende)", meaning: "Deberías... (dar consejo)", example: "Du solltest vor dem Test genug schlafen." },
         { front: "Man sollte ... (+ Infinitiv am Ende)", meaning: "Se debería... (consejo general)", example: "Man sollte regelmäßig Pausen beim Lernen machen." },
         { front: "Du kannst auch ... (+ Infinitiv am Ende)", meaning: "También puedes... (sugerencia)", example: "Du kannst auch mit Lernkarten üben." },
         { front: "Mach mal Pause! / Trink viel Wasser!", meaning: "¡Haz una pausa! / ¡Bebe mucha agua! (Imperativ)", example: "Du lernst schon drei Stunden — mach mal Pause!" },
         { front: "Ich kapier das nicht.", meaning: "No lo pillo / no lo entiendo (coloquial)", example: "Diese Grammatikregel ist schwer, ich kapier das nicht." },
         { front: "Ich check's nicht. / Ich blick's nicht.", meaning: "No me entero / no lo pillo (coloquial)", example: "Kannst du das nochmal erklären? Ich check's nicht." },
+        { front: "Wie soll ich das schaffen? / Das Problem kenne ich auch.", meaning: "¿Cómo voy a lograrlo? / Yo también conozco ese problema.", example: "So viel Stoff! Wie soll ich das alles bis Dienstag schaffen?" },
+        { front: "Ich möchte euch das Projekt ... vorstellen.", meaning: "Me gustaría presentaros el proyecto... (Presentación)", example: "Ich habe das Projekt gewählt, weil es sehr praktisch ist." },
+        { front: "Zuerst spreche ich über ... / Kurz gesagt: ...", meaning: "Primero hablaré sobre... / En resumen: ... (Presentación)", example: "Vielen Dank! Gibt es noch Fragen?" },
         // K9: Gefühle ausdrücken — Begeisterung
         { front: "So toll! / Das war großartig.", meaning: "¡Genial! / Eso fue fantástico. (Entusiasmo)", example: "Unser Team hat gewonnen — das war großartig!" },
         { front: "Wahnsinn! / Einfach mega!", meaning: "¡Qué locura! / ¡Simplemente increíble! (Entusiasmo)", example: "Drei Tore in zehn Minuten — Wahnsinn!" },
@@ -211,11 +315,15 @@ window.CARDFLASH_EXAM_PACK = {
         { front: "Das nächste Mal klappt es bestimmt.", meaning: "La próxima vez seguro que sale bien. (Esperanza)", example: "Mach dir nichts draus, das nächste Mal klappt es bestimmt." },
         { front: "Ich hoffe, dass wir heute gewinnen.", meaning: "Espero que ganemos hoy. (Esperanza)", example: "Alle trainieren hart — ich hoffe, dass wir heute gewinnen." },
         { front: "Hoffentlich schaffen sie es!", meaning: "¡Ojalá lo consigan! (Esperanza)", example: "Es sind nur noch fünf Minuten, hoffentlich schaffen sie es!" },
-        // K9: Enttäuschung
+        // K9: Enttäuschung & Glück/Pech
         { front: "Das kann doch nicht wahr sein!", meaning: "¡No puede ser verdad! (Decepción)", example: "Das Spiel fällt schon wieder aus — das kann doch nicht wahr sein!" },
         { front: "Echt blöd! / Das ist echt schade.", meaning: "¡Qué fastidio! / Qué verdadera lástima. (Decepción)", example: "Du kannst nicht mitkommen? Das ist echt schade." },
         { front: "Das ist wirklich eine Katastrophe.", meaning: "Esto es realmente una catástrofe. (Decepción)", example: "Zwei Spieler sind verletzt — das ist wirklich eine Katastrophe." },
-        { front: "So ein Mist!", meaning: "¡Qué faena / qué rabia! (Decepción coloquial)", example: "Ich habe meinen Schläger vergessen — so ein Mist!" },
+        { front: "So ein Mist! / So ein Pech!", meaning: "¡Qué faena! / ¡Qué mala suerte! (Decepción)", example: "Ich habe meinen Schläger vergessen — so ein Mist!" },
+        { front: "Kopf hoch!", meaning: "¡Ánimo! (consolar)", example: "Kopf hoch! Beim nächsten Spiel gewinnt ihr bestimmt." },
+        // K9: Vorschläge machen
+        { front: "Was denkst du, sollen wir ...? / Wir könnten ...", meaning: "¿Qué piensas, deberíamos...? / Podríamos... (Proponer)", example: "Wir könnten am Wochenende eine Radtour machen." },
+        { front: "Das passt mir sehr gut. / Leider geht es am ... nicht.", meaning: "Me viene muy bien. / Lamentablemente el ... no puedo.", example: "Samstag passt mir gut — einverstanden!" },
         // K9: Aussagen verstärken
         { front: "super / wahnsinnig / so / mega + Adjektiv", meaning: "Intensificadores (súper, locamente, tan, mega)", example: "Das Training war wahnsinnig gut, aber das Wetter war mega schlecht." }
       ]
@@ -437,7 +545,14 @@ window.CARDFLASH_EXAM_PACK = {
           meaning: "Excepción Dativo plural: si el plural acaba en «-s» (die Autos), NO se añade «-n».",
           example: "También sin -n extra si ya acaba en -n (mit den Kollegen)."
         },
-        // 7. Reflexivpronomen Akk vs Dat — Mitschrift 25.11.
+        {
+          cardType: "cloze",
+          front: "Außer meinem Bruder kommt die ganze Familie zum Spiel.",
+          clozeTarget: "meinem",
+          meaning: "«außer» rige siempre Dativo (der Bruder → meinem Bruder).",
+          example: "Präp. Dat: aus, außer, bei, mit, nach, seit, von, zu."
+        },
+        // 7. Reflexivpronomen Akk vs Dat & andere — Mitschrift 25.11. / K8 / K9
         {
           cardType: "cloze",
           front: "Ich konzentriere mich auf die Prüfung.",
@@ -472,6 +587,20 @@ window.CARDFLASH_EXAM_PACK = {
           clozeTarget: "mir",
           meaning: "«sich etwas (Akk) merken» lleva el reflexivo en Dativo (mir/dir) + la cosa en Acusativo.",
           example: "Merk dir diese Regel für den E-Test!"
+        },
+        {
+          cardType: "cloze",
+          front: "Wegen des Regens fällt das Training heute aus.",
+          clozeTarget: "fällt, aus",
+          meaning: "«ausfallen» es verbo separable: en oración principal el prefijo «aus» va al final.",
+          example: "Das Konzert fällt leider aus."
+        },
+        {
+          cardType: "cloze",
+          front: "Ich habe viel geübt, trotzdem bin ich nervös.",
+          clozeTarget: "trotzdem, bin ich",
+          meaning: "«trotzdem» (sin embargo) ocupa la posición 1 → inversión verbo + sujeto.",
+          example: "Igual con «deshalb» (por eso): Es regnet, deshalb bleiben wir zu Hause."
         }
       ]
     }
@@ -518,7 +647,7 @@ window.CARDFLASH_EXAM_PACK = {
         "  (Nota: hören → hat gehört / gehören → hat mir gehört).\n\n" +
         "• Preposiciones fijas:\n" +
         "  - Acusativo: durch, für, ohne, gegen.\n" +
-        "  - Dativo: mit, aus, zu, nach, bei, von, seit.\n\n" +
+        "  - Dativo: mit, aus, zu, nach, bei, von, seit, außer.\n\n" +
         "• Dativo Plural:\n" +
         "  Artículo «den» + añadir «-n» al sustantivo (mit den Kindern).\n" +
         "  Excepciones: plurales en «-s» (mit den Autos) o que ya acaban en «-n» (mit den Kollegen)."

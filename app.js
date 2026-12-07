@@ -550,6 +550,10 @@ function normalizeDatabase(raw) {
       createdAt: raw.meta?.createdAt || Date.now(),
       lastBackupAt: raw.meta?.lastBackupAt || null,
       installedExamPackIds: Array.isArray(raw.meta?.installedExamPackIds) ? raw.meta.installedExamPackIds : [],
+      installedExamPackVersions:
+        raw.meta?.installedExamPackVersions && typeof raw.meta.installedExamPackVersions === "object"
+          ? raw.meta.installedExamPackVersions
+          : {},
       dismissedExamPackIds: Array.isArray(raw.meta?.dismissedExamPackIds) ? raw.meta.dismissedExamPackIds : []
     },
     decks: cleanDecks,
@@ -3602,9 +3606,13 @@ async function installExamPack(pack, { silent = false } = {}) {
   if (!db.meta) db.meta = {};
   const installed = new Set(Array.isArray(db.meta.installedExamPackIds) ? db.meta.installedExamPackIds : []);
   const dismissed = new Set(Array.isArray(db.meta.dismissedExamPackIds) ? db.meta.dismissedExamPackIds : []);
+  if (!db.meta.installedExamPackVersions || typeof db.meta.installedExamPackVersions !== "object") {
+    db.meta.installedExamPackVersions = {};
+  }
   installed.add(pack.id);
   dismissed.delete(pack.id);
   db.meta.installedExamPackIds = Array.from(installed);
+  db.meta.installedExamPackVersions[pack.id] = Number(pack.version || 1);
   db.meta.dismissedExamPackIds = Array.from(dismissed);
 
   await saveDatabase();
@@ -3640,6 +3648,9 @@ async function removeExamPack(pack) {
   const installed = new Set(Array.isArray(db.meta.installedExamPackIds) ? db.meta.installedExamPackIds : []);
   const dismissed = new Set(Array.isArray(db.meta.dismissedExamPackIds) ? db.meta.dismissedExamPackIds : []);
   installed.delete(pack.id);
+  if (db.meta.installedExamPackVersions && typeof db.meta.installedExamPackVersions === "object") {
+    delete db.meta.installedExamPackVersions[pack.id];
+  }
   dismissed.add(pack.id);
   db.meta.installedExamPackIds = Array.from(installed);
   db.meta.dismissedExamPackIds = Array.from(dismissed);
@@ -3697,7 +3708,10 @@ async function ensureExamPackAutoInstalled() {
   if (!pack) return;
   const installedIds = new Set(Array.isArray(db.meta?.installedExamPackIds) ? db.meta.installedExamPackIds : []);
   const dismissedIds = new Set(Array.isArray(db.meta?.dismissedExamPackIds) ? db.meta.dismissedExamPackIds : []);
-  if (!installedIds.has(pack.id) && !dismissedIds.has(pack.id)) {
+  if (dismissedIds.has(pack.id)) return;
+  const installedVer = Number(db.meta?.installedExamPackVersions?.[pack.id] || (installedIds.has(pack.id) ? 1 : 0));
+  const targetVer = Number(pack.version || 1);
+  if (!installedIds.has(pack.id) || installedVer < targetVer) {
     await installExamPack(pack, { silent: true });
   }
 }
