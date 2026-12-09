@@ -548,13 +548,7 @@ function normalizeDatabase(raw) {
     schemaVersion: 4,
     meta: {
       createdAt: raw.meta?.createdAt || Date.now(),
-      lastBackupAt: raw.meta?.lastBackupAt || null,
-      installedExamPackIds: Array.isArray(raw.meta?.installedExamPackIds) ? raw.meta.installedExamPackIds : [],
-      installedExamPackVersions:
-        raw.meta?.installedExamPackVersions && typeof raw.meta.installedExamPackVersions === "object"
-          ? raw.meta.installedExamPackVersions
-          : {},
-      dismissedExamPackIds: Array.isArray(raw.meta?.dismissedExamPackIds) ? raw.meta.dismissedExamPackIds : []
+      lastBackupAt: raw.meta?.lastBackupAt || null
     },
     decks: cleanDecks,
     deckSettings: cleanSettings,
@@ -3529,190 +3523,53 @@ function openSettingsView() {
   document.getElementById("global-daily-goal").value = s.dailyGoal || 20;
   document.getElementById("global-swipe-enabled").checked = s.swipeEnabled !== false;
   applyAppSettings();
-  renderExamPackSettingsCard();
   renderSettingsStorageCard();
   switchView("settings", "Ajustes");
 }
 
-/* ---------------- Pack opcional de examen (fácil de quitar) ---------------- */
+async function cleanupRetiredExamDecks() {
+  const retiredDecks = [
+    "E-Test · K7 Movilidad y Ciudad",
+    "E-Test · K8 Aprender y Profesiones",
+    "E-Test · K9 Deporte y Equipamiento",
+    "E-Test · Redemittel (Expresiones)",
+    "E-Test · Gramática (Práctica)"
+  ];
+  const retiredGrammarIds = new Set([
+    "gram_etest_k7_indirekt",
+    "gram_etest_k8_sollte",
+    "gram_etest_mitschrift_kasus",
+    "gram_etest_mitschrift_reflexiv"
+  ]);
 
-function getActiveExamPack() {
-  return window.CARDFLASH_EXAM_PACK && Array.isArray(window.CARDFLASH_EXAM_PACK.decks)
-    ? window.CARDFLASH_EXAM_PACK
-    : null;
-}
-
-function isExamPackInstalled(pack) {
-  if (!pack) return false;
-  return pack.decks.some((d) => Array.isArray(db.decks[d.name]));
-}
-
-async function installExamPack(pack, { silent = false } = {}) {
-  if (!pack) return;
-  let addedDecks = 0;
-  let addedCards = 0;
-  const now = Date.now();
-
-  for (const deckDef of pack.decks) {
-    const name = String(deckDef.name || "").trim();
-    if (!name) continue;
-    if (!db.decks[name]) {
-      db.decks[name] = [];
-      addedDecks++;
+  let changed = false;
+  for (const name of retiredDecks) {
+    if (db.decks && Object.prototype.hasOwnProperty.call(db.decks, name)) {
+      delete db.decks[name];
+      changed = true;
     }
-    db.deckSettings[name] = normalizeDeckSettings(
-      { ...(db.deckSettings[name] || {}), ...(deckDef.settings || {}) },
-      name
-    );
-
-    const existingFronts = new Set(db.decks[name].map((c) => normalizeWord(c.front)));
-    for (let i = 0; i < (deckDef.cards || []).length; i++) {
-      const rawCard = deckDef.cards[i];
-      if (!rawCard || !rawCard.front) continue;
-      if (existingFronts.has(normalizeWord(rawCard.front))) continue;
-      const backHTML = buildBackHTML(rawCard.meaning || "", rawCard.example || "");
-      const card = normalizeCard(
-        {
-          id: `exam_${pack.id}_${name.replace(/\W+/g, "_").slice(0, 18)}_${i}`,
-          cardType: rawCard.cardType || "basic",
-          clozeTarget: rawCard.clozeTarget || "",
-          front: rawCard.front,
-          back: backHTML,
-          meaning: rawCard.meaning || "",
-          example: rawCard.example || "",
-          state: "new",
-          due: now
-        },
-        i
-      );
-      if (card) {
-        db.decks[name].push(card);
-        existingFronts.add(normalizeWord(card.front));
-        addedCards++;
+    if (db.deckSettings && Object.prototype.hasOwnProperty.call(db.deckSettings, name)) {
+      delete db.deckSettings[name];
+      changed = true;
+    }
+  }
+  if (Array.isArray(db.grammar)) {
+    const filtered = db.grammar.filter((g) => !retiredGrammarIds.has(g.id));
+    if (filtered.length !== db.grammar.length) {
+      db.grammar = filtered;
+      changed = true;
+    }
+  }
+  if (db.meta) {
+    for (const key of ["installedExamPackIds", "installedExamPackVersions", "dismissedExamPackIds"]) {
+      if (Object.prototype.hasOwnProperty.call(db.meta, key)) {
+        delete db.meta[key];
+        changed = true;
       }
     }
   }
-
-  if (Array.isArray(pack.grammar)) {
-    const existingIds = new Set((db.grammar || []).map((g) => g.id));
-    for (const note of pack.grammar) {
-      if (note && note.id && !existingIds.has(note.id)) {
-        db.grammar.push({ ...note });
-        existingIds.add(note.id);
-      }
-    }
-  }
-
-  if (!db.meta) db.meta = {};
-  const installed = new Set(Array.isArray(db.meta.installedExamPackIds) ? db.meta.installedExamPackIds : []);
-  const dismissed = new Set(Array.isArray(db.meta.dismissedExamPackIds) ? db.meta.dismissedExamPackIds : []);
-  if (!db.meta.installedExamPackVersions || typeof db.meta.installedExamPackVersions !== "object") {
-    db.meta.installedExamPackVersions = {};
-  }
-  installed.add(pack.id);
-  dismissed.delete(pack.id);
-  db.meta.installedExamPackIds = Array.from(installed);
-  db.meta.installedExamPackVersions[pack.id] = Number(pack.version || 1);
-  db.meta.dismissedExamPackIds = Array.from(dismissed);
-
-  await saveDatabase();
-  renderDecks();
-  renderExamPackSettingsCard();
-  renderSettingsStorageCard();
-  updateHeaderStreak();
-  if (!silent) {
-    showToast(`Pack cargado: ${addedDecks} mazos (${addedCards} tarjetas)`, "success");
-  }
-}
-
-async function removeExamPack(pack) {
-  if (!pack) return;
-  const ok = await showConfirm({
-    title: "Quitar mazos del examen",
-    message: `Se eliminarán los ${pack.decks.length} mazos de «${pack.title}» y sus notas de gramática. Tus mazos personales no se tocarán.`,
-    confirmText: "Quitar pack",
-    danger: true
-  });
-  if (!ok) return;
-
-  for (const deckDef of pack.decks) {
-    delete db.decks[deckDef.name];
-    delete db.deckSettings[deckDef.name];
-  }
-  if (Array.isArray(pack.grammar)) {
-    const removeIds = new Set(pack.grammar.map((g) => g.id));
-    db.grammar = (db.grammar || []).filter((g) => !removeIds.has(g.id));
-  }
-
-  if (!db.meta) db.meta = {};
-  const installed = new Set(Array.isArray(db.meta.installedExamPackIds) ? db.meta.installedExamPackIds : []);
-  const dismissed = new Set(Array.isArray(db.meta.dismissedExamPackIds) ? db.meta.dismissedExamPackIds : []);
-  installed.delete(pack.id);
-  if (db.meta.installedExamPackVersions && typeof db.meta.installedExamPackVersions === "object") {
-    delete db.meta.installedExamPackVersions[pack.id];
-  }
-  dismissed.add(pack.id);
-  db.meta.installedExamPackIds = Array.from(installed);
-  db.meta.dismissedExamPackIds = Array.from(dismissed);
-
-  await saveDatabase();
-  renderDecks();
-  renderExamPackSettingsCard();
-  renderSettingsStorageCard();
-  updateHeaderStreak();
-  showToast("Mazos del examen eliminados", "success");
-}
-
-function renderExamPackSettingsCard() {
-  const group = document.getElementById("settings-exam-pack-group");
-  const titleEl = document.getElementById("exam-pack-title");
-  const subEl = document.getElementById("exam-pack-sub");
-  const btn = document.getElementById("exam-pack-toggle-btn");
-  if (!group || !btn) return;
-
-  const pack = getActiveExamPack();
-  if (!pack) {
-    group.classList.add("hidden");
-    return;
-  }
-
-  group.classList.remove("hidden");
-  const installed = isExamPackInstalled(pack);
-  const totalPackCards = pack.decks.reduce((acc, d) => acc + (d.cards?.length || 0), 0);
-
-  if (titleEl) titleEl.textContent = pack.title;
-  if (subEl) {
-    subEl.textContent = installed
-      ? `Activo · ${pack.decks.length} mazos (${totalPackCards} tarjetas). Puedes quitarlo en un toque.`
-      : `${pack.subtitle} · (${totalPackCards} tarjetas)`;
-  }
-
-  btn.textContent = installed ? "Quitar mazos del examen" : "Instalar mazos del examen";
-  btn.classList.toggle("danger-btn", installed);
-  btn.classList.toggle("primary-btn", !installed);
-  btn.classList.remove("secondary-btn");
-}
-
-on("exam-pack-toggle-btn", "click", async () => {
-  const pack = getActiveExamPack();
-  if (!pack) return;
-  if (isExamPackInstalled(pack)) {
-    await removeExamPack(pack);
-  } else {
-    await installExamPack(pack, { silent: false });
-  }
-});
-
-async function ensureExamPackAutoInstalled() {
-  const pack = getActiveExamPack();
-  if (!pack) return;
-  const installedIds = new Set(Array.isArray(db.meta?.installedExamPackIds) ? db.meta.installedExamPackIds : []);
-  const dismissedIds = new Set(Array.isArray(db.meta?.dismissedExamPackIds) ? db.meta.dismissedExamPackIds : []);
-  if (dismissedIds.has(pack.id)) return;
-  const installedVer = Number(db.meta?.installedExamPackVersions?.[pack.id] || (installedIds.has(pack.id) ? 1 : 0));
-  const targetVer = Number(pack.version || 1);
-  if (!installedIds.has(pack.id) || installedVer < targetVer) {
-    await installExamPack(pack, { silent: true });
+  if (changed) {
+    await saveDatabase();
   }
 }
 
@@ -3794,7 +3651,7 @@ async function bootstrap() {
     updateHeaderStreak();
   }
   await initDatabase();
-  await ensureExamPackAutoInstalled();
+  await cleanupRetiredExamDecks();
   applyAppSettings();
   renderDecks();
   updateHeaderStreak();
