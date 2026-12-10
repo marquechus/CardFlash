@@ -1,8 +1,9 @@
-const CACHE_NAME = "cardflash-cache-v19";
+const CACHE_NAME = "cardflash-cache-v20";
 const ASSETS = [
   "./",
   "./index.html",
   "./style.css",
+  "./suggested-decks.js",
   "./app.js",
   "./manifest.json",
   "./apple-touch-icon.png",

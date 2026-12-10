@@ -3573,6 +3573,150 @@ async function cleanupRetiredExamDecks() {
   }
 }
 
+/* ---------------- Biblioteca de Mazos Sugeridos ---------------- */
+
+function getSuggestedDecks() {
+  return Array.isArray(window.CARDFLASH_SUGGESTED_DECKS) ? window.CARDFLASH_SUGGESTED_DECKS : [];
+}
+
+function updateSuggestedBanner() {
+  const btn = document.getElementById("open-suggested-decks-btn");
+  const sub = document.getElementById("suggested-banner-sub");
+  if (!btn) return;
+  const catalog = getSuggestedDecks();
+  if (catalog.length === 0) {
+    btn.classList.add("hidden");
+    return;
+  }
+  btn.classList.remove("hidden");
+  const installedCount = catalog.filter((d) => Array.isArray(db.decks[d.name])).length;
+  const totalCards = catalog.reduce((acc, d) => acc + (d.cards?.length || 0), 0);
+  if (sub) {
+    sub.textContent = installedCount > 0
+      ? `${installedCount}/${catalog.length} activos · ${totalCards} tarjetas disponibles`
+      : `${catalog.length} bloques temáticos · ${totalCards} tarjetas`;
+  }
+}
+
+function renderSuggestedDecksModal() {
+  const list = document.getElementById("suggested-decks-list");
+  if (!list) return;
+  const catalog = getSuggestedDecks();
+  list.innerHTML = "";
+
+  for (const deckDef of catalog) {
+    const installed = Array.isArray(db.decks[deckDef.name]);
+    const item = document.createElement("div");
+    item.className = "suggested-deck-item";
+
+    const cardCount = deckDef.cards?.length || 0;
+    item.innerHTML = `
+      <div class="suggested-deck-info">
+        <div class="suggested-deck-top">
+          <span class="suggested-cat-pill">${escapeHTML(deckDef.category || "Temático")}</span>
+          <span class="suggested-count-text">${cardCount} tarjetas</span>
+        </div>
+        <div class="suggested-deck-name">${escapeHTML(deckDef.name)}</div>
+        <div class="suggested-deck-desc">${escapeHTML(deckDef.description || "")}</div>
+      </div>
+      <button type="button" class="suggested-toggle-btn ${installed ? "is-remove" : "is-add"}">${installed ? "Quitar" : "Añadir"}</button>`;
+
+    const toggleBtn = item.querySelector(".suggested-toggle-btn");
+    toggleBtn.addEventListener("click", async () => {
+      if (Array.isArray(db.decks[deckDef.name])) {
+        await removeSuggestedDeck(deckDef);
+      } else {
+        await installSuggestedDeck(deckDef);
+      }
+    });
+
+    list.appendChild(item);
+  }
+}
+
+async function installSuggestedDeck(deckDef) {
+  if (!deckDef || !deckDef.name) return;
+  const name = String(deckDef.name).trim();
+  const now = Date.now();
+  if (!db.decks[name]) db.decks[name] = [];
+  db.deckSettings[name] = normalizeDeckSettings(
+    { ...(db.deckSettings[name] || {}), ...(deckDef.settings || {}) },
+    name
+  );
+
+  const existingFronts = new Set(db.decks[name].map((c) => normalizeWord(c.front)));
+  let added = 0;
+  for (let i = 0; i < (deckDef.cards || []).length; i++) {
+    const rawCard = deckDef.cards[i];
+    if (!rawCard || !rawCard.front) continue;
+    if (existingFronts.has(normalizeWord(rawCard.front))) continue;
+    const backHTML = buildBackHTML(rawCard.meaning || "", rawCard.example || "");
+    const card = normalizeCard(
+      {
+        id: `sug_${deckDef.id || "deck"}_${i}`,
+        cardType: rawCard.cardType || "basic",
+        clozeTarget: rawCard.clozeTarget || "",
+        front: rawCard.front,
+        back: backHTML,
+        meaning: rawCard.meaning || "",
+        example: rawCard.example || "",
+        state: "new",
+        due: now
+      },
+      i
+    );
+    if (card) {
+      db.decks[name].push(card);
+      existingFronts.add(normalizeWord(card.front));
+      added++;
+    }
+  }
+
+  await saveDatabase();
+  renderDecks();
+  updateSuggestedBanner();
+  renderSuggestedDecksModal();
+  updateHeaderStreak();
+  showToast(`Mazo añadido (${added} tarjetas)`, "success");
+}
+
+async function removeSuggestedDeck(deckDef) {
+  if (!deckDef || !deckDef.name) return;
+  const ok = await showConfirm({
+    title: "Quitar mazo sugerido",
+    message: `Se eliminará «${deckDef.name}» de tu lista de mazos. Podrás volver a añadirlo cuando quieras desde Mazos sugeridos.`,
+    confirmText: "Quitar",
+    danger: true
+  });
+  if (!ok) return;
+
+  delete db.decks[deckDef.name];
+  delete db.deckSettings[deckDef.name];
+  await saveDatabase();
+  renderDecks();
+  updateSuggestedBanner();
+  renderSuggestedDecksModal();
+  updateHeaderStreak();
+  showToast("Mazo quitado", "success");
+}
+
+function openSuggestedDecksModal() {
+  renderSuggestedDecksModal();
+  openModal("suggested-decks-modal");
+}
+
+function closeSuggestedDecksModal() {
+  closeModal("suggested-decks-modal");
+}
+
+on("open-suggested-decks-btn", "click", openSuggestedDecksModal);
+on("close-suggested-decks-x", "click", closeSuggestedDecksModal);
+on("suggested-decks-modal", "click", (e) => {
+  if (e.target && e.target.id === "suggested-decks-modal") {
+    closeSuggestedDecksModal();
+  }
+});
+
 function renderSettingsStorageCard() {
   const el = document.getElementById("settings-storage-card");
   const brief = document.getElementById("settings-storage-brief");
@@ -3654,6 +3798,7 @@ async function bootstrap() {
   await cleanupRetiredExamDecks();
   applyAppSettings();
   renderDecks();
+  updateSuggestedBanner();
   updateHeaderStreak();
 }
 

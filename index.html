@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json?v=16" />
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=16" />
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=16" />
-  <link rel="stylesheet" href="style.css?v=16" />
+  <link rel="stylesheet" href="style.css?v=21" />
 </head>
 <body>
   <div class="app-container">
@@ -102,6 +102,20 @@
         <button id="new-deck-btn" class="quick-pill-btn quick-pill-secondary" type="button">+ Nuevo mazo</button>
         <button id="add-word-btn" class="quick-pill-btn quick-pill-primary" type="button">+ Añadir palabra</button>
       </div>
+
+      <button id="open-suggested-decks-btn" class="suggested-banner-btn hidden" type="button">
+        <span class="suggested-banner-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+          </svg>
+        </span>
+        <span class="suggested-banner-text">
+          <strong>Mazos sugeridos</strong>
+          <span id="suggested-banner-sub">Explora bloques temáticos de alemán</span>
+        </span>
+        <span class="settings-chevron">›</span>
+      </button>
 
       <div class="list-header">
         <span class="col-deck">Tus mazos</span>
@@ -832,6 +846,21 @@
     </div>
   </div>
 
+  <!-- Modal: Biblioteca de Mazos Sugeridos -->
+  <div id="suggested-decks-modal" class="modal-backdrop sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="suggested-decks-title">
+    <div class="modal-card sheet-dialog-card modal-tall">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <h2 id="suggested-decks-title">Mazos sugeridos</h2>
+        <button id="close-suggested-decks-x" class="modal-close" type="button" aria-label="Cerrar">×</button>
+      </div>
+      <div class="modal-body suggested-modal-body">
+        <p class="modal-hint">Elige los bloques temáticos que quieras practicar. Cada tarjeta tiene una sola palabra con sus usos y ejemplos.</p>
+        <div id="suggested-decks-list" class="suggested-decks-list"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal: Diálogo personalizado -->
   <div id="dialog-modal" class="modal-backdrop sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
     <div class="modal-card sheet-dialog-card">
@@ -860,6 +889,7 @@
   <!-- Input oculto para restaurar respaldo JSON -->
   <input type="file" id="json-file-input" accept=".json,application/json" class="hidden" />
 
-  <script src="app.js?v=20"></script>
+  <script src="suggested-decks.js?v=21"></script>
+  <script src="app.js?v=21"></script>
 </body>
 </html>
